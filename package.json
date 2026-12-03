@@ -12,20 +12,26 @@
   "scripts": {
     "start": "node server/index.js",
     "start:api": "node apps/api/src/index.js",
+    "start:worker": "node apps/worker/src/index.js",
     "dev:web": "npm --workspace=@spodown/web run dev",
     "build:web": "npm --workspace=@spodown/web run build",
     "test": "node --test tests/unit/*.test.js tests/integration/*.test.js tests/security/*.test.js",
-    "lint:syntax": "node --check server/index.js && node --check apps/api/src/index.js"
+    "lint:syntax": "node --check server/index.js && node --check apps/api/src/index.js && node --check apps/worker/src/index.js && node --check apps/worker/src/processors.js"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "^3.1184.0",
+    "@aws-sdk/s3-request-presigner": "^3.1184.0",
     "@supabase/supabase-js": "^2.120.0",
     "archiver": "^7.0.1",
+    "bullmq": "^6.7.11",
     "express": "^4.21.2",
     "ffmpeg-static": "^5.2.0",
+    "ioredis": "^6.1.1",
     "jose": "^6.2.19",
     "node-id3": "^0.2.8",
     "pg": "^8.23.1",
-    "qrcode": "^1.5.4"
+    "qrcode": "^1.5.4",
+    "yazl": "^3.3.1"
   },
   "devDependencies": {
     "pg-mem": "^3.0.14"

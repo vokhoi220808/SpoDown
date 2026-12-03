@@ -1,0 +1,11 @@
+{
+  "name": "@spodown/queue",
+  "version": "2.0.0",
+  "type": "module",
+  "main": "src/index.js",
+  "dependencies": {
+    "@spodown/shared": "*",
+    "bullmq": "^5.34.0",
+    "ioredis": "^5.4.1"
+  }
+}

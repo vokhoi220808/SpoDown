@@ -10,6 +10,12 @@ import express from 'express';
 import QRCode from 'qrcode';
 import { closeDbPool, getDbPool } from '@spodown/database';
 import {
+  createJobEventBroker,
+  createQueueRegistry,
+  createRedisConnection,
+} from '@spodown/queue';
+import { createR2StorageClient } from '@spodown/storage';
+import {
   VALID_FORMATS,
   getAudioMimeType,
   probeAudioFile,
@@ -85,7 +91,29 @@ const HOST = process.env.HOST || '0.0.0.0';
 const CONCURRENCY = Math.max(1, Math.min(5, Number(process.env.CONCURRENCY) || 3));
 const SHUTDOWN_TIMEOUT_MS = Math.max(1000, Number(process.env.SHUTDOWN_TIMEOUT_MS) || 10_000);
 
-export function createServerApp({ dbPool = getDbPool(), jwtConfig = () => ({}) } = {}) {
+export function createServerApp({
+  dbPool = getDbPool(),
+  jwtConfig = () => ({}),
+  redisClient = undefined,
+  queueRegistry = undefined,
+  eventBroker = undefined,
+  storageClient = undefined,
+} = {}) {
+  const ownsRedis = redisClient === undefined && Boolean(process.env.REDIS_URL);
+  const activeRedisClient =
+    redisClient !== undefined ? redisClient : ownsRedis ? createRedisConnection() : null;
+  const activeQueueRegistry =
+    queueRegistry !== undefined
+      ? queueRegistry
+      : activeRedisClient
+        ? createQueueRegistry(activeRedisClient)
+        : null;
+  const activeEventBroker =
+    eventBroker !== undefined
+      ? eventBroker
+      : createJobEventBroker({ pubClient: activeRedisClient || null });
+  const activeStorageClient =
+    storageClient !== undefined ? storageClient : createR2StorageClient();
 const app = express();
 app.use(requestIdMiddleware);
 app.use(securityHeaders);
@@ -1115,6 +1143,8 @@ const runtimeState = {
   isShuttingDown: false,
   publicMode: PUBLIC_MODE,
   dbPool,
+  redisClient: activeRedisClient,
+  storageClient: activeStorageClient,
   getActiveJobsCount: () =>
     Array.from(jobs.values()).filter((j) => j.status === 'running').length,
 };
@@ -1141,6 +1171,9 @@ app.use(
     runtimeState,
     dbPool,
     jwtConfig,
+    queueRegistry: activeQueueRegistry,
+    eventBroker: activeEventBroker,
+    storageClient: activeStorageClient,
   })
 );
 
@@ -1206,6 +1239,11 @@ async function shutdown(signalName = 'SIGTERM') {
 
   if (dbPool && dbPool === getDbPool()) {
     await closeDbPool().catch(() => {});
+  }
+  await activeQueueRegistry?.close?.().catch(() => {});
+  await activeEventBroker?.close?.().catch(() => {});
+  if (ownsRedis && activeRedisClient) {
+    await activeRedisClient.quit().catch(() => {});
   }
 }
 

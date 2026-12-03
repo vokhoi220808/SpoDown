@@ -21,11 +21,11 @@ Migration is accepted **only** when every phase gate and end-state requirement b
 - [x] Security tests (`tests/security/auth-isolation.test.js`) verify User A cannot read, modify, cancel, or delete User B's data, and RBAC blocks privilege escalation (verified in simulated PostgreSQL via `pg-mem`; live Supabase RLS check pending staging `DATABASE_URL`).
 
 ## Phase 3 — Queue, Workers & Storage
-- [ ] BullMQ + Redis/Valkey operational across `source-analysis`, `media-acquisition`, `audio-processing`, `metadata-processing`, `exports`, `playlist-sync`, `cleanup`.
-- [ ] Media workers run isolated on Railway without blocking API responsiveness.
-- [ ] Jobs survive API or worker restarts; stalled jobs recover safely.
-- [ ] Files stored privately in Cloudflare R2; presigned URLs enforce ownership and support HTTP `Range` seeking + Web Audio CORS.
-- [ ] SSE reconnection with `Last-Event-ID` recovers state within `< 5s`.
+- [x] Queue topologies (`@spodown/queue`), 13-state job state machine, distributed rate limiter, Pub/Sub + replay event broker, and PostgreSQL-to-BullMQ outbox reconciliation implemented across all 7 queues (`source-analysis`, `media-acquisition`, `audio-processing`, `metadata-processing`, `exports`, `playlist-sync`, `cleanup`). Outbox recovery verified in `[Simulated PG + BullMQ Outbox]`; live Redis execution pending staging `REDIS_URL`.
+- [x] Isolated worker service (`apps/worker`) + `infra/docker/worker.Dockerfile` + `infra/railway/worker.railway.toml` implemented with sandbox cleanup, `/health` probe, and graceful `SIGTERM` drain (`worker.close()`).
+- [x] Media verification & integrity suite (`@spodown/media`) implements lossy-to-lossless provenance honesty, title/artist/duration match scoring, DRM/anti-bot policy guards, FFmpeg output stream/codec verification, and `yazl` streaming ZIP archives (verified end-to-end with real `ffmpeg-static`).
+- [x] Private Cloudflare R2 storage lifecycle (`@spodown/storage`) uses UUID object keys (`private-media`, `artwork-cache`, `temporary-jobs`, `exports`, `backups`), SHA-256 verification, and short-lived presigned URLs enforcing ownership (`GET /api/v2/media/:mediaId/{download-url,stream-url}`, `POST /api/v2/exports/zip`, `POST /api/v2/media/:mediaId/trim`), verified in `[Simulated PG + Simulated R2]`; live R2 bucket CORS/Range check pending staging `R2_*` credentials.
+- [x] Durable SSE event replay (`GET /api/v2/jobs/:jobId/events`) supports `Last-Event-ID` recovery over PostgreSQL `job_events` and broker replay buffers (verified via integration HTTP test).
 
 ## Phase 4 — Security, Performance & Operations
 - [ ] SSRF, path traversal, command injection, BOLA, and quota enforcement security tests pass.

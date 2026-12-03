@@ -9,6 +9,8 @@
   "dependencies": {
     "@spodown/auth": "*",
     "@spodown/database": "*",
-    "@spodown/shared": "*"
+    "@spodown/queue": "*",
+    "@spodown/shared": "*",
+    "@spodown/storage": "*"
   }
 }

@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import express from 'express';
 import { ROLES, createAuthMiddleware } from '@spodown/auth';
 import {
@@ -24,6 +25,15 @@ import {
   updateUserSettings,
 } from '@spodown/database';
 import {
+  enqueueJobWithOutbox,
+  listJobEventsAfter,
+  QUEUE_NAMES,
+} from '@spodown/queue';
+import {
+  authorizeAndPresignMedia,
+} from '@spodown/storage';
+import {
+  ForbiddenError,
   NotFoundError,
   RateLimitError,
   ValidationError,
@@ -51,6 +61,9 @@ export function createV2Router(deps) {
     runtimeState,
     dbPool = null,
     jwtConfig = () => ({}),
+    queueRegistry = null,
+    eventBroker = null,
+    storageClient = null,
   } = deps;
 
   const router = express.Router();
@@ -261,6 +274,22 @@ export function createV2Router(deps) {
           items: chosen,
         });
 
+        const enqueueResult = await enqueueJobWithOutbox(queueRegistry, {
+          queueName: QUEUE_NAMES.MEDIA_ACQUISITION,
+          jobRecord: job,
+          data: {
+            sourceUrl: job.source_url,
+            sourcePlatform: job.source_platform,
+            collectionName: job.collection_name,
+            audioFormat: job.audio_format,
+            bitrate: job.bitrate,
+            fileTemplate: job.file_template,
+            folderStructure: job.folder_structure,
+            embedLyrics: job.embed_lyrics,
+            normalizeAudio: job.normalize_audio,
+          },
+        });
+
         await recordAuditLog(dbPool, {
           actorUserId: req.user.id,
           action: 'job.create',
@@ -270,7 +299,7 @@ export function createV2Router(deps) {
         });
 
         return res.status(202).json({
-          data: { jobId: job.id, job },
+          data: { jobId: job.id, job, queued: enqueueResult.enqueued },
           requestId: req.requestId,
         });
       }
@@ -331,6 +360,199 @@ export function createV2Router(deps) {
       if (!job) throw new NotFoundError('Không tìm thấy tác vụ tải.');
       job.abortController.abort();
       res.json({ data: { cancelled: true }, requestId: req.requestId });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.get('/jobs/:jobId/events', ...requireDbUser, async (req, res, next) => {
+    try {
+      const { jobId } = req.params;
+      if (dbPool) {
+        const job = await getUserJob(dbPool, req.user.id, jobId);
+        if (!job) throw new NotFoundError('Không tìm thấy tác vụ tải.');
+      }
+
+      const rawLastId = req.headers['last-event-id'] || req.query.lastEventId || '';
+      let afterSeq = Number(req.query.afterSeq || 0) || 0;
+      if (!afterSeq && typeof rawLastId === 'string' && rawLastId.includes(':')) {
+        const parsedSeq = Number(rawLastId.split(':').pop());
+        if (Number.isFinite(parsedSeq)) afterSeq = parsedSeq;
+      }
+
+      const [dbReplay, brokerReplay] = await Promise.all([
+        dbPool ? listJobEventsAfter(dbPool, req.user.id, jobId, afterSeq) : Promise.resolve([]),
+        Promise.resolve(eventBroker ? eventBroker.getEventsAfter(jobId, rawLastId || null) : []),
+      ]);
+
+      const mergedMap = new Map();
+      for (const ev of [...dbReplay, ...brokerReplay]) {
+        const key = ev.id || `${ev.seq}:${ev.type}`;
+        if (!mergedMap.has(key)) mergedMap.set(key, ev);
+      }
+      const replayEvents = Array.from(mergedMap.values()).sort(
+        (a, b) => (Number(a.seq) || 0) - (Number(b.seq) || 0)
+      );
+
+      res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+      res.setHeader('Cache-Control', 'no-cache, no-transform');
+      res.setHeader('Connection', 'keep-alive');
+      res.flushHeaders?.();
+
+      const writeEvent = (ev) => {
+        if (ev.id) res.write(`id: ${ev.id}\n`);
+        res.write(`event: ${ev.type || 'message'}\n`);
+        res.write(`data: ${JSON.stringify(ev.payload ?? ev)}\n\n`);
+      };
+
+      for (const ev of replayEvents) {
+        writeEvent(ev);
+      }
+
+      if (req.query.snapshot === '1' || req.query.once === '1') {
+        res.end();
+        return;
+      }
+
+      const unsubscribe = eventBroker
+        ? await eventBroker.subscribe(jobId, (ev) => writeEvent(ev))
+        : () => {};
+
+      const heartbeat = setInterval(() => {
+        res.write(': keepalive\n\n');
+      }, 20_000);
+      heartbeat.unref?.();
+
+      req.on('close', () => {
+        clearInterval(heartbeat);
+        Promise.resolve(unsubscribe()).catch(() => {});
+      });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  /* ---------------- Cloud Storage Presigned URLs & Async Media Processing ---------------- */
+
+  router.get('/media/:mediaId/download-url', ...requireDbUser, async (req, res, next) => {
+    try {
+      const signed = await authorizeAndPresignMedia({
+        pool: dbPool,
+        storageClient,
+        userId: req.user.id,
+        mediaId: req.params.mediaId,
+        disposition: 'attachment',
+        requesterIp: req.ip,
+        requestId: req.requestId,
+      });
+      res.json({ data: signed, requestId: req.requestId });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.get('/media/:mediaId/stream-url', ...requireDbUser, async (req, res, next) => {
+    try {
+      const signed = await authorizeAndPresignMedia({
+        pool: dbPool,
+        storageClient,
+        userId: req.user.id,
+        mediaId: req.params.mediaId,
+        disposition: 'inline',
+        requesterIp: req.ip,
+        requestId: req.requestId,
+      });
+      res.json({ data: signed, requestId: req.requestId });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.post('/media/:mediaId/trim', ...requireDbUser, async (req, res, next) => {
+    try {
+      if (!dbPool) throw new ValidationError('Yêu cầu PostgreSQL cho tác vụ cloud.');
+      const { startSec, endSec, fadeIn = true, fadeOut = true } = req.body || {};
+      const start = Number(startSec);
+      const end = Number(endSec);
+      if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start || start < 0) {
+        throw new ValidationError('Khoảng thời gian cắt âm thanh không hợp lệ.');
+      }
+
+      const mediaRes = await dbPool.query(
+        'SELECT id, user_id FROM media_files WHERE id = $1 AND deleted_at IS NULL',
+        [req.params.mediaId]
+      );
+      const media = mediaRes.rows[0];
+      if (!media) throw new NotFoundError('Không tìm thấy tệp âm thanh.');
+      if (media.user_id !== req.user.id) {
+        throw new ForbiddenError('Không có quyền thao tác tệp âm thanh của người dùng khác.');
+      }
+
+      const trimJobId = crypto.randomUUID();
+      const enqueueRes = await enqueueJobWithOutbox(queueRegistry, {
+        queueName: QUEUE_NAMES.AUDIO_PROCESSING,
+        jobName: 'trim-media',
+        data: {
+          jobId: trimJobId,
+          userId: req.user.id,
+          mediaId: media.id,
+          startSec: start,
+          endSec: end,
+          fadeIn: Boolean(fadeIn),
+          fadeOut: Boolean(fadeOut),
+        },
+        opts: { jobId: trimJobId },
+      });
+
+      res.status(202).json({
+        data: { trimJobId, status: enqueueRes.enqueued ? 'queued' : 'queue_unavailable' },
+        requestId: req.requestId,
+      });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.post('/exports/zip', ...requireDbUser, async (req, res, next) => {
+    try {
+      if (!dbPool) throw new ValidationError('Yêu cầu PostgreSQL cho xuất ZIP cloud.');
+      const mediaIds = Array.isArray(req.body?.mediaIds) ? req.body.mediaIds : [];
+      if (mediaIds.length === 0 || mediaIds.length > 100) {
+        throw new ValidationError('Chọn từ 1 đến 100 tệp âm thanh để nén ZIP.');
+      }
+
+      const uniqueIds = Array.from(new Set(mediaIds.map(String)));
+      const placeholders = uniqueIds.map((_, i) => `$${i + 1}`).join(', ');
+      const found = await dbPool.query(
+        `SELECT id, user_id FROM media_files WHERE id IN (${placeholders}) AND deleted_at IS NULL`,
+        uniqueIds
+      );
+      for (const row of found.rows) {
+        if (row.user_id !== req.user.id) {
+          throw new ForbiddenError('Không được phép export tệp thuộc người dùng khác.');
+        }
+      }
+      if (found.rows.length !== uniqueIds.length) {
+        throw new NotFoundError('Một hoặc nhiều tệp âm thanh yêu cầu không tồn tại.');
+      }
+
+      const exportId = crypto.randomUUID();
+      const enqueueRes = await enqueueJobWithOutbox(queueRegistry, {
+        queueName: QUEUE_NAMES.EXPORTS,
+        jobName: 'export-zip',
+        data: {
+          exportId,
+          userId: req.user.id,
+          mediaIds,
+          filename: String(req.body?.filename || 'spodown-export.zip').slice(0, 120),
+        },
+        opts: { jobId: exportId },
+      });
+
+      res.status(202).json({
+        data: { exportId, status: enqueueRes.enqueued ? 'queued' : 'queue_unavailable' },
+        requestId: req.requestId,
+      });
     } catch (err) {
       next(err);
     }
