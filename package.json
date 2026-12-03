@@ -15,8 +15,11 @@
     "start:worker": "node apps/worker/src/index.js",
     "dev:web": "npm --workspace=@spodown/web run dev",
     "build:web": "npm --workspace=@spodown/web run build",
-    "test": "node --test tests/unit/*.test.js tests/integration/*.test.js tests/security/*.test.js",
-    "lint:syntax": "node --check server/index.js && node --check apps/api/src/index.js && node --check apps/worker/src/index.js && node --check apps/worker/src/processors.js"
+    "db:backup": "node scripts/backup-restore-db.js backup",
+    "db:restore": "node scripts/backup-restore-db.js restore",
+    "test": "node --test tests/unit/*.test.js tests/integration/*.test.js tests/security/*.test.js tests/performance/*.test.js",
+    "test:load": "node --test tests/performance/*.test.js",
+    "lint:syntax": "node --check server/index.js && node --check apps/api/src/index.js && node --check apps/worker/src/index.js && node --check apps/worker/src/processors.js && node --check scripts/backup-restore-db.js"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1184.0",

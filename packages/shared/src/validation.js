@@ -19,6 +19,7 @@ export function sanitizeFileName(name, maxLength = 120) {
   return (
     String(name || 'untitled')
       .replace(/[<>:"/\\|?*\x00-\x1f]/g, ' ')
+      .replace(/\.{2,}/g, ' ')
       .replace(/\s+/g, ' ')
       .trim()
       .replace(/[. ]+$/, '')

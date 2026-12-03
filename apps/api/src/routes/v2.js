@@ -28,6 +28,7 @@ import {
   enqueueJobWithOutbox,
   listJobEventsAfter,
   QUEUE_NAMES,
+  reconcilePendingJobs,
 } from '@spodown/queue';
 import {
   authorizeAndPresignMedia,
@@ -64,6 +65,8 @@ export function createV2Router(deps) {
     queueRegistry = null,
     eventBroker = null,
     storageClient = null,
+    logger = null,
+    metricsRegistry = null,
   } = deps;
 
   const router = express.Router();
@@ -298,6 +301,14 @@ export function createV2Router(deps) {
           requestId: req.requestId,
         });
 
+        metricsRegistry?.incrementCounter('jobs_created_total', 1);
+        logger?.info('job.created', {
+          requestId: req.requestId,
+          userId: req.user.id,
+          jobId: job.id,
+          enqueued: enqueueResult.enqueued,
+        });
+
         return res.status(202).json({
           data: { jobId: job.id, job, queued: enqueueResult.enqueued },
           requestId: req.requestId,
@@ -445,6 +456,7 @@ export function createV2Router(deps) {
         requesterIp: req.ip,
         requestId: req.requestId,
       });
+      metricsRegistry?.incrementCounter('presigned_urls_issued_total', 1);
       res.json({ data: signed, requestId: req.requestId });
     } catch (err) {
       next(err);
@@ -462,6 +474,7 @@ export function createV2Router(deps) {
         requesterIp: req.ip,
         requestId: req.requestId,
       });
+      metricsRegistry?.incrementCounter('presigned_urls_issued_total', 1);
       res.json({ data: signed, requestId: req.requestId });
     } catch (err) {
       next(err);
@@ -737,15 +750,69 @@ export function createV2Router(deps) {
   });
 
   router.get('/admin/diagnostics', ...requireAdminRole, async (req, res) => {
+    const snap = metricsRegistry?.getSnapshot?.() || null;
     res.json({
       data: {
         role: req.user.role,
         uptimeSec: Math.round(process.uptime()),
         memoryRssMb: Math.round(process.memoryUsage().rss / (1024 * 1024)),
         activeLocalJobs: runtimeState.getActiveJobsCount(),
+        metrics: snap,
+        alerts: snap?.alerts || [],
       },
       requestId: req.requestId,
     });
+  });
+
+  router.get('/admin/metrics', ...requireAdminRole, (req, res) => {
+    if (!metricsRegistry) {
+      return res.json({ data: {}, requestId: req.requestId });
+    }
+    if (
+      req.query.format === 'prometheus' ||
+      String(req.headers.accept || '').includes('text/plain')
+    ) {
+      res.setHeader('Content-Type', 'text/plain; version=0.0.4; charset=utf-8');
+      return res.send(metricsRegistry.toPrometheusText());
+    }
+    return res.json({ data: metricsRegistry.getSnapshot(), requestId: req.requestId });
+  });
+
+  router.get('/admin/audit-logs', ...requireAdminRole, async (req, res, next) => {
+    try {
+      if (!dbPool) {
+        return res.json({ data: { logs: [] }, requestId: req.requestId });
+      }
+      const limit = Math.min(100, Math.max(1, Number(req.query.limit) || 50));
+      const logsRes = await dbPool.query(
+        `SELECT id, actor_user_id, action, resource_type, resource_id, request_id, ip_address, created_at
+         FROM audit_logs ORDER BY created_at DESC LIMIT $1`,
+        [limit]
+      );
+      res.json({ data: { logs: logsRes.rows }, requestId: req.requestId });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.post('/admin/reconcile-outbox', ...requireAdminRole, async (req, res, next) => {
+    try {
+      const result = await reconcilePendingJobs({
+        pool: dbPool,
+        queueRegistry,
+        minAgeSeconds: Number(req.body?.minAgeSeconds ?? 5),
+      });
+      await recordAuditLog(dbPool, {
+        actorUserId: req.user.id,
+        action: 'admin.reconcile_outbox',
+        resourceType: 'system',
+        requestId: req.requestId,
+        metadata: result,
+      });
+      res.json({ data: result, requestId: req.requestId });
+    } catch (err) {
+      next(err);
+    }
   });
 
   router.get('/lyrics', async (req, res, next) => {

@@ -10,6 +10,11 @@ import express from 'express';
 import QRCode from 'qrcode';
 import { closeDbPool, getDbPool } from '@spodown/database';
 import {
+  createHttpObservabilityMiddleware,
+  createLogger,
+  createMetricsRegistry,
+} from '@spodown/observability';
+import {
   createJobEventBroker,
   createQueueRegistry,
   createRedisConnection,
@@ -98,6 +103,8 @@ export function createServerApp({
   queueRegistry = undefined,
   eventBroker = undefined,
   storageClient = undefined,
+  logger = undefined,
+  metricsRegistry = undefined,
 } = {}) {
   const ownsRedis = redisClient === undefined && Boolean(process.env.REDIS_URL);
   const activeRedisClient =
@@ -114,8 +121,15 @@ export function createServerApp({
       : createJobEventBroker({ pubClient: activeRedisClient || null });
   const activeStorageClient =
     storageClient !== undefined ? storageClient : createR2StorageClient();
+  const activeLogger =
+    logger !== undefined ? logger : createLogger({ service: 'spodown-api' });
+  const activeMetrics =
+    metricsRegistry !== undefined
+      ? metricsRegistry
+      : createMetricsRegistry({ service: 'spodown-api' });
 const app = express();
 app.use(requestIdMiddleware);
+app.use(createHttpObservabilityMiddleware({ logger: activeLogger, metrics: activeMetrics }));
 app.use(securityHeaders);
 app.use(corsMiddleware);
 app.use(express.json({ limit: '8mb' }));
@@ -1174,6 +1188,8 @@ app.use(
     queueRegistry: activeQueueRegistry,
     eventBroker: activeEventBroker,
     storageClient: activeStorageClient,
+    logger: activeLogger,
+    metricsRegistry: activeMetrics,
   })
 );
 
