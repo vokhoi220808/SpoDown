@@ -6,13 +6,13 @@ Migration is accepted **only** when every phase gate and end-state requirement b
 - [x] Full repository files, `data/*.json`, `downloads/`, lockfile, and `npm audit` inspected.
 - [x] Baseline latencies, cold startup, memory usage, and file metrics measured and recorded.
 - [x] All 10 architecture documents generated under `docs/architecture/`.
-- [ ] User reviews and approves the Phase 0 findings, architectural decisions, and migration plan.
+- [x] User reviewed and approved the Phase 0 findings, architectural decisions, and migration plan.
 
 ## Phase 1 — Cloud Foundation
-- [ ] Git repository initialized with baseline checkpoint and `.env.example` (no real secrets).
-- [ ] Frontend (`apps/web`) builds cleanly and connects to configurable `API_BASE_URL` on Vercel staging.
-- [ ] API (`apps/api`) runs on Railway staging with `/api/v2/health/live`, `/api/v2/health/ready`, and graceful shutdown.
-- [ ] `npm test` (unit tests for URL validation, SSRF checks, filename sanitization, config validation) passes.
+- [x] Git repository initialized with baseline checkpoint (`v1.0-legacy-baseline`) and `.env.example` (no real secrets).
+- [x] Frontend (`apps/web`) builds cleanly via Vite (`npm run build:web`) and connects to configurable `VITE_API_BASE_URL` (ready for Vercel staging).
+- [x] API (`apps/api`) serves `/api/v2/health/live`, `/api/v2/health/ready`, `/api/v2/*` + legacy `/api/*`, environment-driven CORS, `X-Request-Id`, and graceful shutdown (ready for Railway staging).
+- [x] `npm test` (8 unit tests covering URL/SSRF validation, filename sanitization, media options, error envelopes, CORS, v2 health, and graceful shutdown) passes.
 
 ## Phase 2 — Database & Auth
 - [ ] Versioned PostgreSQL schema deployed on Supabase with foreign keys, indexes, and RLS enabled.

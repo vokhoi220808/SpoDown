@@ -67,19 +67,33 @@ import {
   removeWatchedPlaylist,
 } from './sync.js';
 
+import { corsMiddleware } from '../apps/api/src/middleware/cors.js';
+import { errorHandler } from '../apps/api/src/middleware/errorHandler.js';
+import { requestIdMiddleware } from '../apps/api/src/middleware/requestId.js';
+import { createHealthRouter } from '../apps/api/src/routes/health.js';
+import { createV2Router } from '../apps/api/src/routes/v2.js';
+
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const ROOT_DIR = path.resolve(__dirname, '..');
 const PUBLIC_DIR = path.join(ROOT_DIR, 'public');
+const WEB_DIST_DIR = path.join(ROOT_DIR, 'apps', 'web', 'dist');
 
 const PORT = Number(process.env.PORT) || 3000;
 const HOST = process.env.HOST || '0.0.0.0';
 const CONCURRENCY = Math.max(1, Math.min(5, Number(process.env.CONCURRENCY) || 3));
+const SHUTDOWN_TIMEOUT_MS = Math.max(1000, Number(process.env.SHUTDOWN_TIMEOUT_MS) || 10_000);
 
+export function createServerApp() {
 const app = express();
+app.use(requestIdMiddleware);
 app.use(securityHeaders);
+app.use(corsMiddleware);
 app.use(express.json({ limit: '8mb' }));
-app.use(express.static(PUBLIC_DIR));
+const staticRoot = fs.existsSync(path.join(WEB_DIST_DIR, 'index.html'))
+  ? WEB_DIST_DIR
+  : PUBLIC_DIR;
+app.use(express.static(staticRoot));
 
 const inspectLimiter = createRateLimiter({
   windowMs: 60 * 1000,
@@ -1094,11 +1108,46 @@ app.post('/api/pick-folder', requireAdmin, async (_req, res) => {
   }
 });
 
+/* ---------------- V2 Versioned Routes & Health ---------------- */
+
+const runtimeState = {
+  isShuttingDown: false,
+  publicMode: PUBLIC_MODE,
+  getActiveJobsCount: () =>
+    Array.from(jobs.values()).filter((j) => j.status === 'running').length,
+};
+
+app.use('/api/v2/health', createHealthRouter(runtimeState));
+app.use(
+  '/api/v2',
+  createV2Router({
+    inspectLimiter,
+    jobLimiter,
+    fetchCollection,
+    inspectCache,
+    createAndRunJob,
+    serializeJob,
+    jobs,
+    listLibraryEntries,
+    fetchLyrics,
+    getPublicConfig,
+    hasAdminAccess,
+    isLocalClient,
+    getLanUrls,
+    PUBLIC_MODE,
+    PORT,
+    runtimeState,
+  })
+);
+
+app.use(errorHandler);
+
 /* ---------------- Auto-Cleanup TTL (Public Mode) ---------------- */
 
+let cleanupTimer = null;
 if (AUTO_CLEANUP_HOURS > 0) {
   const ttlMs = AUTO_CLEANUP_HOURS * 60 * 60 * 1000;
-  const cleanupTimer = setInterval(async () => {
+  cleanupTimer = setInterval(async () => {
     const now = Date.now();
     const entries = await listLibraryEntries().catch(() => []);
     for (const entry of entries) {
@@ -1110,10 +1159,76 @@ if (AUTO_CLEANUP_HOURS > 0) {
   cleanupTimer.unref();
 }
 
-app.listen(PORT, HOST, () => {
-  const lan = getLanUrls(PORT);
-  console.log(`SpoDown server running at http://localhost:${PORT}${PUBLIC_MODE ? ' [PUBLIC MODE]' : ''}`);
-  if (lan.length > 0) {
-    console.log(`LAN access: ${lan.join(', ')}`);
+let server = null;
+
+async function shutdown(signalName = 'SIGTERM') {
+  if (runtimeState.isShuttingDown) return;
+  runtimeState.isShuttingDown = true;
+  console.log(`Received ${signalName}, starting graceful shutdown...`);
+
+  if (cleanupTimer) {
+    clearInterval(cleanupTimer);
+    cleanupTimer = null;
   }
-});
+
+  for (const job of jobs.values()) {
+    if (job.status === 'running' || job.status === 'queued') {
+      job.abortController.abort();
+    }
+    for (const sseRes of job.sseClients) {
+      try {
+        sseRes.write(`event: shutdown\ndata: ${JSON.stringify({ reason: signalName })}\n\n`);
+        sseRes.end();
+      } catch {
+        // ignore closed streams
+      }
+    }
+    job.sseClients.clear();
+  }
+
+  if (!server) return;
+  await new Promise((resolve) => {
+    const forceTimer = setTimeout(() => {
+      console.warn('Graceful shutdown timeout reached; forcing exit.');
+      resolve();
+    }, SHUTDOWN_TIMEOUT_MS);
+    forceTimer.unref();
+
+    server.close(() => {
+      clearTimeout(forceTimer);
+      resolve();
+    });
+  });
+}
+
+function start(port = PORT, host = HOST) {
+  return new Promise((resolve) => {
+    server = app.listen(port, host, () => {
+      const lan = getLanUrls(port);
+      console.log(
+        `SpoDown server running at http://localhost:${port}${PUBLIC_MODE ? ' [PUBLIC MODE]' : ''}`
+      );
+      if (lan.length > 0) {
+        console.log(`LAN access: ${lan.join(', ')}`);
+      }
+      resolve(server);
+    });
+  });
+}
+
+return { app, start, shutdown, runtimeState };
+}
+
+export function runStandalone() {
+  const instance = createServerApp();
+  const handleSignal = (sig) => {
+    instance.shutdown(sig).finally(() => process.exit(0));
+  };
+  process.once('SIGTERM', () => handleSignal('SIGTERM'));
+  process.once('SIGINT', () => handleSignal('SIGINT'));
+  return instance.start();
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === __filename) {
+  runStandalone();
+}

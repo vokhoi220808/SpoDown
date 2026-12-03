@@ -1,0 +1,784 @@
+<!DOCTYPE html>
+<html lang="vi" data-theme="spotify">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>SpoDown Studio Pro — Spotify &amp; YouTube Playlist Downloader</title>
+    <link rel="icon" type="image/svg+xml" href="/logo.svg" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="/src/styles.css" />
+  </head>
+  <body>
+    <div class="bg-glow bg-glow-1"></div>
+    <div class="bg-glow bg-glow-2"></div>
+
+    <!-- Drag & Drop Overlay -->
+    <div id="drop-overlay" class="drop-overlay hidden">
+      <div class="drop-box">
+        <div class="drop-icon">🎵</div>
+        <h3>Thả link Spotify hoặc YouTube vào đây</h3>
+        <p>Tự động nhận diện playlist, album hoặc bài hát</p>
+      </div>
+    </div>
+
+    <!-- Toast Container -->
+    <div id="toast-container" class="toast-container"></div>
+
+    <header class="topbar">
+      <div class="topbar-inner">
+        <div class="brand">
+          <img src="/logo.svg" alt="SpoDown Logo" class="brand-logo" />
+          <div>
+            <span class="brand-name">SpoDown</span>
+            <span class="brand-tag">Pro</span>
+          </div>
+          <span id="public-mode-pill" class="pill pill-subtle hidden">Public</span>
+        </div>
+
+        <nav class="nav-tabs" role="tablist">
+          <button class="nav-tab active" data-tab="downloader">Tải nhạc</button>
+          <button class="nav-tab" data-tab="library">
+            Thư viện <span id="library-badge" class="tab-badge">0</span>
+          </button>
+        </nav>
+
+        <div class="topbar-actions">
+          <select id="theme-select" class="theme-select" title="Chọn giao diện Studio">
+            <option value="spotify">Spotify Dark</option>
+            <option value="oled">OLED Black</option>
+            <option value="midnight">Midnight Blue</option>
+            <option value="violet">Neon Violet</option>
+          </select>
+
+          <button id="open-share-btn" class="ghost-btn" title="Chia sẻ QR Code &amp; Link Wi-Fi">
+            QR Chia sẻ
+          </button>
+
+          <button id="open-shortcuts-btn" class="ghost-btn" title="Phím tắt (?)">
+            ?
+          </button>
+
+          <button id="open-settings-btn" class="ghost-btn settings-btn admin-only" title="Cài đặt Spotify API &amp; Mặc định">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+              <circle cx="12" cy="12" r="3" />
+              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.77 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+            </svg>
+            <span>Cài đặt</span>
+            <span id="api-status-dot" class="status-dot" title="Trạng thái Spotify API"></span>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <main class="container">
+      <!-- TAB 1: DOWNLOADER -->
+      <div id="tab-downloader" class="tab-panel active">
+        <section class="hero">
+          <div class="brand-badge">
+            <span class="dot"></span>
+            <span>Spotify &amp; YouTube Music &rarr; MP3 / M4A / FLAC / WAV</span>
+          </div>
+          <h1>Tải toàn bộ nhạc Playlist sang <span class="accent">MP3 &amp; Lossless</span></h1>
+          <p class="subtitle">
+            Hỗ trợ Spotify, YouTube &amp; YouTube Music. Cân bằng âm lượng (-14 LUFS), nhúng lời bài hát,
+            sửa thẻ ID3, cắt nhạc chuông, Crossfade DJ, Equalizer &amp; Karaoke toàn màn hình.
+          </p>
+        </section>
+
+        <section class="card input-card">
+          <form id="url-form" class="url-form" autocomplete="off">
+            <div class="mode-switch-row">
+              <div class="input-mode-pills">
+                <button type="button" id="mode-single-btn" class="filter-chip active">1 Link</button>
+                <button type="button" id="mode-batch-btn" class="filter-chip">Nhiều link (Hàng đợi)</button>
+              </div>
+              <span class="hint-text">Hỗ trợ Spotify, YouTube &amp; YouTube Music</span>
+            </div>
+
+            <!-- Single URL Input -->
+            <div id="single-input-wrap" class="input-wrap">
+              <svg class="link-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
+                <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
+              </svg>
+              <input
+                id="spotify-url"
+                type="url"
+                placeholder="Dán link Spotify hoặc YouTube / YouTube Music..."
+              />
+              <button type="button" id="paste-btn" class="ghost-btn">Dán link</button>
+            </div>
+
+            <!-- Batch URL Textarea -->
+            <div id="batch-input-wrap" class="batch-wrap hidden">
+              <textarea
+                id="batch-urls"
+                rows="4"
+                placeholder="Dán mỗi dòng 1 link Spotify hoặc YouTube Playlist...&#10;https://open.spotify.com/playlist/...&#10;https://music.youtube.com/playlist?list=..."
+              ></textarea>
+            </div>
+
+            <div class="controls-grid">
+              <label class="field-box">
+                <span>Định dạng &amp; Bitrate</span>
+                <div class="dual-select">
+                  <select id="format-select">
+                    <option value="mp3" selected>MP3</option>
+                    <option value="m4a">M4A (AAC)</option>
+                    <option value="flac">FLAC (Lossless)</option>
+                    <option value="wav">WAV</option>
+                  </select>
+                  <select id="bitrate-select">
+                    <option value="128">128 kbps</option>
+                    <option value="192" selected>192 kbps</option>
+                    <option value="320">320 kbps</option>
+                  </select>
+                </div>
+              </label>
+
+              <label class="field-box">
+                <span>Cách nhận file</span>
+                <select id="download-mode">
+                  <option value="zip" selected>Tự động tải file .ZIP gộp</option>
+                  <option value="individual">Tự động tải từng file nhạc</option>
+                  <option value="folder" class="admin-only">Chỉ lưu vào thư mục máy</option>
+                </select>
+              </label>
+
+              <div class="field-box folder-field admin-only">
+                <span>Thư mục lưu trên máy</span>
+                <div class="folder-picker-row">
+                  <input
+                    id="custom-dir-input"
+                    type="text"
+                    placeholder="Mặc định: ./downloads"
+                  />
+                  <button type="button" id="pick-folder-btn" class="secondary-btn pick-btn" title="Mở hộp thoại chọn thư mục Windows">
+                    Chọn...
+                  </button>
+                </div>
+              </div>
+
+              <label class="field-box">
+                <span>Mẫu đặt tên file</span>
+                <select id="file-template-select">
+                  <option value="{index} - {artist} - {title}">01 - Ca sĩ - Tên bài</option>
+                  <option value="{artist} - {title}">Ca sĩ - Tên bài</option>
+                  <option value="{title} - {artist}">Tên bài - Ca sĩ</option>
+                  <option value="{title}">Chỉ tên bài hát</option>
+                </select>
+              </label>
+
+              <label class="field-box">
+                <span>Tổ chức thư mục con</span>
+                <select id="folder-structure-select">
+                  <option value="flat">Gộp chung 1 thư mục</option>
+                  <option value="artist">Chia theo Ca sĩ</option>
+                  <option value="album">Chia theo Album</option>
+                  <option value="artist-album">Ca sĩ / Album</option>
+                </select>
+              </label>
+
+              <div class="field-box checkbox-field">
+                <span>Xử lý âm thanh &amp; Lyrics</span>
+                <div class="checks-stack">
+                  <label class="checkbox-label">
+                    <input type="checkbox" id="embed-lyrics-check" checked />
+                    <span>Nhúng Lyrics (ID3)</span>
+                  </label>
+                  <label class="checkbox-label" title="Cân bằng âm lượng các bài đều nhau ở mức -14 LUFS">
+                    <input type="checkbox" id="normalize-audio-check" />
+                    <span>Cân bằng âm lượng</span>
+                  </label>
+                </div>
+              </div>
+            </div>
+
+            <div class="controls-footer">
+              <span class="hint-text">Mẹo: Kéo thả link trực tiếp từ Spotify/YouTube vào trình duyệt.</span>
+              <div class="action-buttons">
+                <button type="button" id="inspect-btn" class="secondary-btn">
+                  Xem danh sách
+                </button>
+                <button type="submit" id="quick-download-btn" class="primary-btn">
+                  Tải toàn bộ nhạc
+                </button>
+              </div>
+            </div>
+          </form>
+
+          <div id="alert-box" class="alert hidden"></div>
+        </section>
+
+        <!-- Batch Queue Panel -->
+        <section id="batch-section" class="card batch-card hidden">
+          <div class="batch-head">
+            <div>
+              <h3>Hàng đợi nhiều Playlist</h3>
+              <p id="batch-summary" class="creator">0 / 0 playlist hoàn tất</p>
+            </div>
+            <button type="button" id="clear-batch-btn" class="ghost-btn">Xoá danh sách đã xong</button>
+          </div>
+          <ul id="batch-list" class="batch-list"></ul>
+        </section>
+
+        <!-- Skeleton Loading Card -->
+        <section id="skeleton-section" class="card playlist-card hidden">
+          <div class="skeleton-header">
+            <div class="skeleton-box sk-cover"></div>
+            <div class="sk-lines">
+              <div class="skeleton-box sk-pill"></div>
+              <div class="skeleton-box sk-title"></div>
+              <div class="skeleton-box sk-sub"></div>
+            </div>
+          </div>
+          <div class="skeleton-list">
+            <div class="skeleton-box sk-row"></div>
+            <div class="skeleton-box sk-row"></div>
+            <div class="skeleton-box sk-row"></div>
+            <div class="skeleton-box sk-row"></div>
+          </div>
+        </section>
+
+        <!-- Playlist & Progress Card -->
+        <section id="playlist-section" class="card playlist-card hidden">
+          <div class="playlist-header">
+            <img id="playlist-cover" class="playlist-cover" src="" alt="Playlist cover" />
+            <div class="playlist-meta">
+              <div class="meta-badges">
+                <span id="playlist-type" class="pill">PLAYLIST</span>
+                <span id="playlist-source-badge" class="pill pill-subtle hidden"></span>
+              </div>
+              <h2 id="playlist-name"></h2>
+              <p id="playlist-creator" class="creator"></p>
+              <div id="playlist-note" class="note hidden"></div>
+            </div>
+            <div class="playlist-actions">
+              <button id="watch-playlist-btn" class="secondary-btn admin-only hidden" title="Theo dõi playlist để tự động tải bài mới">
+                + Theo dõi bài mới
+              </button>
+              <button id="start-selected-btn" class="primary-btn hidden">
+                Tải bài đã chọn
+              </button>
+              <button id="download-zip-btn" class="primary-btn hidden">
+                Tải tất cả (.ZIP)
+              </button>
+              <button id="open-folder-btn" class="secondary-btn admin-only hidden">
+                Mở thư mục
+              </button>
+              <button id="retry-btn" class="secondary-btn hidden">
+                Tải lại bài lỗi
+              </button>
+              <button id="cancel-btn" class="danger-btn hidden">
+                Huỷ tải
+              </button>
+            </div>
+          </div>
+
+          <div id="overall-progress-wrap" class="overall-progress hidden">
+            <div class="overall-top">
+              <span id="overall-status-text">Đang chuẩn bị...</span>
+              <span id="overall-count-text">0 / 0</span>
+            </div>
+            <div class="progress-track">
+              <div id="overall-progress-bar" class="progress-fill" style="width: 0%"></div>
+            </div>
+            <p id="output-dir-note" class="output-dir hidden"></p>
+          </div>
+
+          <!-- Search & Filter Toolbar -->
+          <div class="track-toolbar">
+            <div class="toolbar-left">
+              <label id="select-all-wrap" class="checkbox-label">
+                <input type="checkbox" id="select-all" checked />
+                <span>Chọn (<span id="selected-count">0</span>/<span id="total-count">0</span>)</span>
+              </label>
+              <div class="filter-pills">
+                <button type="button" class="filter-chip active" data-filter="all">Tất cả</button>
+                <button type="button" class="filter-chip" data-filter="selected">Đã chọn</button>
+                <button type="button" class="filter-chip" data-filter="done">Đã xong</button>
+                <button type="button" class="filter-chip" data-filter="error">Lỗi</button>
+              </div>
+            </div>
+
+            <div class="search-wrap">
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2">
+                <circle cx="11" cy="11" r="8" />
+                <path d="m21 21-4.3-4.3" />
+              </svg>
+              <input id="track-search" type="search" placeholder="Tìm tên bài hát hoặc ca sĩ..." />
+            </div>
+          </div>
+
+          <ul id="track-list" class="track-list"></ul>
+        </section>
+      </div>
+
+      <!-- TAB 2: LIBRARY, FAVORITES, CUSTOM PLAYLISTS & SYNC/TOOLS -->
+      <div id="tab-library" class="tab-panel">
+        <section class="card library-header-card">
+          <div>
+            <h2>Thư viện, Đồng bộ &amp; Công cụ Pro</h2>
+            <p class="creator">
+              Tìm kiếm, chỉnh sửa ID3, phân tích thông số kỹ thuật, chuyển đổi định dạng hàng loạt &amp; xuất M3U8/CSV.
+            </p>
+          </div>
+          <div class="action-buttons">
+            <button id="play-all-library-btn" class="primary-btn">Phát tất cả</button>
+            <button id="refresh-library-btn" class="secondary-btn">Làm mới</button>
+          </div>
+        </section>
+
+        <section class="card lib-toolbar-card">
+          <div class="lib-subtabs">
+            <button type="button" class="filter-chip active" data-libview="history">Lịch sử tải</button>
+            <button type="button" class="filter-chip" data-libview="favorites">
+              Yêu thích ♥ <span id="fav-count-badge">(0)</span>
+            </button>
+            <button type="button" class="filter-chip" data-libview="playlists">
+              Playlist cá nhân <span id="pl-count-badge">(0)</span>
+            </button>
+            <button type="button" class="filter-chip admin-only" data-libview="sync">
+              Đồng bộ &amp; Dọn dẹp
+            </button>
+          </div>
+
+          <div class="search-wrap">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2">
+              <circle cx="11" cy="11" r="8" />
+              <path d="m21 21-4.3-4.3" />
+            </svg>
+            <input id="library-search" type="search" placeholder="Tìm bài hát trong toàn bộ thư viện..." />
+          </div>
+        </section>
+
+        <div id="library-list" class="library-list"></div>
+      </div>
+    </main>
+
+    <!-- Fullscreen Now Playing + Canvas Audio Visualizer + Large Karaoke -->
+    <div id="now-playing-overlay" class="np-overlay hidden">
+      <div id="np-backdrop" class="np-backdrop"></div>
+      <div class="np-shell">
+        <div class="np-topbar">
+          <span class="pill">Now Playing Pro Studio</span>
+          <button id="np-close-btn" class="secondary-btn">Thu nhỏ &times;</button>
+        </div>
+
+        <div class="np-main">
+          <div class="np-left">
+            <div class="np-cover-wrap">
+              <img id="np-cover" class="np-cover" src="" alt="" />
+            </div>
+            <div class="np-title-block">
+              <h2 id="np-title">Chưa phát bài hát</h2>
+              <p id="np-artist" class="creator"></p>
+            </div>
+            <canvas id="visualizer-canvas" class="visualizer-canvas" width="520" height="110"></canvas>
+            <div class="np-controls">
+              <div class="player-seek-row">
+                <span id="np-current" class="time-label">0:00</span>
+                <input id="np-seek" class="sleek-range" type="range" min="0" max="100" value="0" step="0.1" />
+                <span id="np-duration" class="time-label">0:00</span>
+              </div>
+              <div class="player-buttons">
+                <button id="np-shuffle" class="player-icon-btn toggle-btn" title="Trộn bài">
+                  <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 3 21 3 21 8"/><line x1="4" y1="20" x2="21" y2="3"/><polyline points="21 16 21 21 16 21"/><line x1="15" y1="15" x2="21" y2="21"/><line x1="4" y1="4" x2="9" y2="9"/></svg>
+                </button>
+                <button id="np-prev" class="player-icon-btn" title="Bài trước">
+                  <svg viewBox="0 0 24 24" width="19" height="19" fill="currentColor"><path d="M6 6h2v12H6zm3.5 6 8.5 6V6z"/></svg>
+                </button>
+                <button id="np-toggle" class="play-circle np-play" title="Phát / Tạm dừng">
+                  <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+                </button>
+                <button id="np-next" class="player-icon-btn" title="Bài tiếp">
+                  <svg viewBox="0 0 24 24" width="19" height="19" fill="currentColor"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/></svg>
+                </button>
+                <button id="np-repeat" class="player-icon-btn toggle-btn" title="Lặp lại">
+                  <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div class="np-right">
+            <div class="np-lyrics-head">
+              <strong>Karaoke đồng bộ</strong>
+              <span id="np-lyrics-status" class="toolbar-hint"></span>
+            </div>
+            <div id="np-lyrics-content" class="np-lyrics-content">
+              Đang tìm lời bài hát...
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Audio Pro Studio Popover (Equalizer + Crossfade + Speed/Pitch + Sleep Timer) -->
+    <div id="eq-popover" class="eq-popover hidden">
+      <div class="eq-header">
+        <strong>Audio Studio Pro</strong>
+        <select id="eq-preset">
+          <option value="flat">EQ: Mặc định</option>
+          <option value="bass">EQ: Bass Boost</option>
+          <option value="pop">EQ: Pop</option>
+          <option value="vocal">EQ: Vocal</option>
+          <option value="rock">EQ: Rock</option>
+        </select>
+      </div>
+      <div id="eq-sliders" class="eq-sliders"></div>
+
+      <div class="pro-audio-controls">
+        <label class="pro-row">
+          <span>Crossfade chuyển bài: <strong id="crossfade-val">0s</strong></span>
+          <input id="crossfade-slider" type="range" min="0" max="12" step="1" value="0" />
+        </label>
+
+        <div class="pro-row-grid">
+          <label class="field-box">
+            <span>Tốc độ phát</span>
+            <select id="speed-select">
+              <option value="0.75">0.75x (Rất chậm)</option>
+              <option value="0.85">0.85x (Slowed)</option>
+              <option value="1" selected>1.0x (Chuẩn)</option>
+              <option value="1.15">1.15x (Nhanh nhẹ)</option>
+              <option value="1.25">1.25x (Nightcore)</option>
+              <option value="1.5">1.5x</option>
+            </select>
+          </label>
+
+          <label class="field-box">
+            <span>Hẹn giờ tắt nhạc</span>
+            <select id="sleep-select">
+              <option value="0" selected>Tắt</option>
+              <option value="15">15 phút</option>
+              <option value="30">30 phút</option>
+              <option value="45">45 phút</option>
+              <option value="60">60 phút</option>
+              <option value="track">Hết bài này</option>
+            </select>
+          </label>
+        </div>
+
+        <label class="checkbox-label" style="margin-top:4px;">
+          <input type="checkbox" id="preserve-pitch-check" checked />
+          <span>Giữ cao độ gốc (bỏ chọn để tạo hiệu ứng Nightcore / Slowed)</span>
+        </label>
+      </div>
+    </div>
+
+    <!-- Sticky Bottom Audio Player (Dual-Deck for Crossfade) -->
+    <aside id="player-bar" class="player-bar hidden">
+      <div class="player-inner">
+        <div class="player-track">
+          <img id="player-cover" class="player-cover clickable" src="" alt="" title="Mở chế độ Toàn màn hình &amp; Sóng nhạc (F)" />
+          <div class="player-meta">
+            <div id="player-title" class="player-title">Chưa phát bài hát</div>
+            <div class="player-subline">
+              <span id="player-artist" class="player-artist"></span>
+              <span id="player-mode-badge" class="mode-tag"></span>
+              <span id="sleep-badge" class="mode-tag sleep-tag hidden"></span>
+            </div>
+          </div>
+        </div>
+
+        <div class="player-controls">
+          <div class="player-buttons">
+            <button id="player-shuffle" class="player-icon-btn toggle-btn" title="Trộn bài (Shuffle)">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 3 21 3 21 8"/><line x1="4" y1="20" x2="21" y2="3"/><polyline points="21 16 21 21 16 21"/><line x1="15" y1="15" x2="21" y2="21"/><line x1="4" y1="4" x2="9" y2="9"/></svg>
+            </button>
+            <button id="player-prev" class="player-icon-btn" title="Bài trước (P)">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M6 6h2v12H6zm3.5 6 8.5 6V6z"/></svg>
+            </button>
+            <button id="player-toggle" class="play-circle" title="Phát / Tạm dừng (Space)">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+            </button>
+            <button id="player-next" class="player-icon-btn" title="Bài tiếp (N)">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/></svg>
+            </button>
+            <button id="player-repeat" class="player-icon-btn toggle-btn" title="Lặp lại">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
+            </button>
+          </div>
+          <div class="player-seek-row">
+            <span id="player-current" class="time-label">0:00</span>
+            <input id="player-seek" class="sleek-range" type="range" min="0" max="100" value="0" step="0.1" />
+            <span id="player-duration" class="time-label">0:00</span>
+          </div>
+        </div>
+
+        <div class="player-extra">
+          <button id="player-fullscreen-btn" class="player-pill-btn" title="Sóng nhạc &amp; Karaoke toàn màn hình (F)">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="4" y1="14" x2="4" y2="10"/><line x1="8" y1="18" x2="8" y2="6"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="16" y1="16" x2="16" y2="8"/><line x1="20" y1="14" x2="20" y2="10"/></svg>
+            <span>Sóng nhạc</span>
+          </button>
+          <button id="player-eq-btn" class="player-pill-btn" title="Equalizer, Crossfade, Tốc độ &amp; Hẹn giờ">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>
+            <span>Studio</span>
+          </button>
+          <button id="player-lyrics-btn" class="player-pill-btn" title="Lời bài hát Karaoke">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/></svg>
+            <span>Karaoke</span>
+          </button>
+          <div class="volume-wrap">
+            <button id="player-mute-btn" type="button" class="player-icon-btn" title="Tắt / Bật tiếng (M)">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
+            </button>
+            <input id="player-volume" class="sleek-range" type="range" min="0" max="1" step="0.05" value="0.85" />
+          </div>
+          <button id="player-close" class="player-icon-btn" title="Đóng trình phát">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+          </button>
+        </div>
+      </div>
+      <audio id="audio-deck-a" preload="metadata" crossorigin="anonymous"></audio>
+      <audio id="audio-deck-b" preload="metadata" crossorigin="anonymous"></audio>
+    </aside>
+
+    <!-- Settings Modal -->
+    <div id="settings-modal" class="modal hidden" role="dialog" aria-modal="true">
+      <div class="modal-backdrop"></div>
+      <div class="modal-card">
+        <div class="modal-header">
+          <h3>Cài đặt nâng cao</h3>
+          <button class="icon-btn modal-close">&times;</button>
+        </div>
+        <form id="settings-form" class="modal-body">
+          <div class="setting-group">
+            <h4>Spotify API (Tùy chọn — mở khóa playlist &gt;100 bài)</h4>
+            <p class="setting-desc">
+              Mặc định app chạy không cần API key (tối đa 100 bài/playlist). Nếu muốn tải playlist hàng trăm bài,
+              tạo app miễn phí tại <a href="https://developer.spotify.com/dashboard" target="_blank" rel="noreferrer">Spotify Developer Dashboard</a> và dán Client ID / Secret vào đây.
+            </p>
+            <label class="field-box">
+              <span>Spotify Client ID</span>
+              <input id="cfg-client-id" type="text" placeholder="Để trống nếu dùng chế độ không API" />
+            </label>
+            <label class="field-box">
+              <span>Spotify Client Secret</span>
+              <input id="cfg-client-secret" type="password" placeholder="Nhập để cập nhật (để trống giữ nguyên)" />
+            </label>
+          </div>
+
+          <div class="setting-group">
+            <h4>Thư mục lưu mặc định</h4>
+            <div class="folder-picker-row">
+              <input id="cfg-default-dir" type="text" placeholder="Ví dụ: D:\Music\Spotify (trống = ./downloads)" />
+              <button type="button" id="cfg-pick-folder-btn" class="secondary-btn pick-btn">Chọn...</button>
+            </div>
+          </div>
+
+          <div id="settings-msg" class="alert hidden"></div>
+
+          <div class="modal-footer">
+            <button type="button" class="secondary-btn modal-close">Đóng</button>
+            <button type="submit" class="primary-btn">Lưu cài đặt</button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <!-- Track Details & Synced Karaoke Modal -->
+    <div id="track-modal" class="modal hidden" role="dialog" aria-modal="true">
+      <div class="modal-backdrop"></div>
+      <div class="modal-card track-detail-card">
+        <div class="modal-header">
+          <h3>Thông tin bài hát &amp; Karaoke</h3>
+          <button class="icon-btn modal-close">&times;</button>
+        </div>
+        <div class="modal-body">
+          <div class="detail-hero">
+            <img id="detail-cover" class="detail-cover" src="" alt="" />
+            <div class="detail-meta">
+              <h4 id="detail-title"></h4>
+              <p id="detail-artist" class="creator"></p>
+              <div id="detail-tags" class="detail-tags"></div>
+            </div>
+          </div>
+          <div class="lyrics-box">
+            <div class="lyrics-head">
+              <span>Lời bài hát</span>
+              <span id="lyrics-status" class="toolbar-hint"></span>
+            </div>
+            <div id="lyrics-content" class="lyrics-content">Đang tìm lời bài hát...</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ID3 Tag Editor Modal -->
+    <div id="tag-modal" class="modal hidden" role="dialog" aria-modal="true">
+      <div class="modal-backdrop"></div>
+      <div class="modal-card">
+        <div class="modal-header">
+          <h3>Chỉnh sửa thẻ ID3 (MP3)</h3>
+          <button class="icon-btn modal-close">&times;</button>
+        </div>
+        <form id="tag-form" class="modal-body">
+          <div class="tag-cover-row">
+            <img id="tag-cover-preview" class="detail-cover" src="" alt="" />
+            <div class="field-box" style="flex:1;">
+              <span>Đổi ảnh bìa (tùy chọn)</span>
+              <input id="tag-cover-file" type="file" accept="image/*" />
+            </div>
+          </div>
+          <label class="field-box">
+            <span>Tên bài hát</span>
+            <input id="tag-title" type="text" required />
+          </label>
+          <label class="field-box">
+            <span>Ca sĩ / Nghệ sĩ</span>
+            <input id="tag-artist" type="text" required />
+          </label>
+          <label class="field-box">
+            <span>Album</span>
+            <input id="tag-album" type="text" />
+          </label>
+          <label class="field-box">
+            <span>Lời bài hát (USLT)</span>
+            <textarea id="tag-lyrics" rows="5" placeholder="Nhập hoặc chỉnh sửa lời bài hát..."></textarea>
+          </label>
+          <div id="tag-msg" class="alert hidden"></div>
+          <div class="modal-footer">
+            <button type="button" class="secondary-btn modal-close">Đóng</button>
+            <button type="submit" id="tag-save-btn" class="primary-btn">Lưu thẻ ID3</button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <!-- Ringtone / Clip Trimmer Modal -->
+    <div id="trim-modal" class="modal hidden" role="dialog" aria-modal="true">
+      <div class="modal-backdrop"></div>
+      <div class="modal-card">
+        <div class="modal-header">
+          <h3>Cắt đoạn nhạc / Nhạc chuông</h3>
+          <button class="icon-btn modal-close">&times;</button>
+        </div>
+        <form id="trim-form" class="modal-body">
+          <p id="trim-track-name" class="creator"></p>
+          <div class="controls-grid" style="grid-template-columns: 1fr 1fr;">
+            <label class="field-box">
+              <span>Bắt đầu (giây)</span>
+              <input id="trim-start" type="number" min="0" step="0.5" value="0" required />
+            </label>
+            <label class="field-box">
+              <span>Kết thúc (giây)</span>
+              <input id="trim-end" type="number" min="1" step="0.5" value="30" required />
+            </label>
+          </div>
+          <div class="checks-stack" style="flex-direction:row; gap:16px;">
+            <label class="checkbox-label">
+              <input type="checkbox" id="trim-fade-in" checked />
+              <span>Fade In (1s)</span>
+            </label>
+            <label class="checkbox-label">
+              <input type="checkbox" id="trim-fade-out" checked />
+              <span>Fade Out (1s)</span>
+            </label>
+          </div>
+          <div id="trim-msg" class="alert hidden"></div>
+          <div class="modal-footer">
+            <button type="button" id="trim-preview-btn" class="secondary-btn">Nghe thử đoạn này</button>
+            <button type="submit" id="trim-export-btn" class="primary-btn">Cắt &amp; Tải .MP3</button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <!-- Batch Format Converter Modal -->
+    <div id="convert-modal" class="modal hidden" role="dialog" aria-modal="true">
+      <div class="modal-backdrop"></div>
+      <div class="modal-card">
+        <div class="modal-header">
+          <h3>Chuyển đổi định dạng hàng loạt</h3>
+          <button class="icon-btn modal-close">&times;</button>
+        </div>
+        <form id="convert-form" class="modal-body">
+          <p id="convert-pl-name" class="creator"></p>
+          <div class="controls-grid" style="grid-template-columns: 1fr 1fr;">
+            <label class="field-box">
+              <span>Định dạng đích</span>
+              <select id="conv-format">
+                <option value="mp3">MP3</option>
+                <option value="m4a">M4A (AAC)</option>
+                <option value="flac">FLAC (Lossless)</option>
+                <option value="wav">WAV</option>
+              </select>
+            </label>
+            <label class="field-box">
+              <span>Bitrate</span>
+              <select id="conv-bitrate">
+                <option value="128">128 kbps</option>
+                <option value="192" selected>192 kbps</option>
+                <option value="320">320 kbps</option>
+              </select>
+            </label>
+          </div>
+          <label class="checkbox-label">
+            <input type="checkbox" id="conv-normalize" />
+            <span>Cân bằng âm lượng (-14 LUFS)</span>
+          </label>
+          <div id="convert-msg" class="alert hidden"></div>
+          <div class="modal-footer">
+            <button type="button" class="secondary-btn modal-close">Đóng</button>
+            <button type="submit" id="conv-submit-btn" class="primary-btn">Chuyển đổi &amp; Tải ZIP</button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <!-- Audio Technical Specs (ffprobe/ffmpeg) Modal -->
+    <div id="probe-modal" class="modal hidden" role="dialog" aria-modal="true">
+      <div class="modal-backdrop"></div>
+      <div class="modal-card">
+        <div class="modal-header">
+          <h3>Thông số kỹ thuật âm thanh</h3>
+          <button class="icon-btn modal-close">&times;</button>
+        </div>
+        <div id="probe-body" class="modal-body"></div>
+      </div>
+    </div>
+
+    <!-- Share & QR Code Modal -->
+    <div id="share-modal" class="modal hidden" role="dialog" aria-modal="true">
+      <div class="modal-backdrop"></div>
+      <div class="modal-card">
+        <div class="modal-header">
+          <h3>Chia sẻ truy cập qua QR Code</h3>
+          <button class="icon-btn modal-close">&times;</button>
+        </div>
+        <div id="share-body" class="modal-body" style="align-items:center; text-align:center;"></div>
+      </div>
+    </div>
+
+    <!-- Keyboard Shortcuts Modal -->
+    <div id="shortcuts-modal" class="modal hidden" role="dialog" aria-modal="true">
+      <div class="modal-backdrop"></div>
+      <div class="modal-card">
+        <div class="modal-header">
+          <h3>Phím tắt điều khiển nhanh</h3>
+          <button class="icon-btn modal-close">&times;</button>
+        </div>
+        <div class="modal-body">
+          <div class="shortcut-grid">
+            <div><kbd>Space</kbd> <span>Phát / Tạm dừng</span></div>
+            <div><kbd>&larr;</kbd> / <kbd>&rarr;</kbd> <span>Tua lùi / tới 5 giây</span></div>
+            <div><kbd>N</kbd> / <kbd>P</kbd> <span>Bài tiếp / Bài trước</span></div>
+            <div><kbd>F</kbd> <span>Mở / Đóng toàn màn hình Sóng nhạc</span></div>
+            <div><kbd>M</kbd> <span>Tắt / Bật tiếng (Mute)</span></div>
+            <div><kbd>?</kbd> <span>Mở bảng phím tắt</span></div>
+          </div>
+          <p class="setting-desc">Hỗ trợ thêm phím Media trên bàn phím &amp; tai nghe Bluetooth (MediaSession API).</p>
+        </div>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

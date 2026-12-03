@@ -38,14 +38,21 @@ const DEFAULT_CONFIG = {
 let cachedConfig = null;
 
 export async function getConfig() {
-  if (cachedConfig) return cachedConfig;
-  try {
-    const raw = await fs.readFile(CONFIG_PATH, 'utf8');
-    cachedConfig = { ...DEFAULT_CONFIG, ...JSON.parse(raw) };
-  } catch {
-    cachedConfig = { ...DEFAULT_CONFIG };
+  if (!cachedConfig) {
+    try {
+      const raw = await fs.readFile(CONFIG_PATH, 'utf8');
+      cachedConfig = { ...DEFAULT_CONFIG, ...JSON.parse(raw) };
+    } catch {
+      cachedConfig = { ...DEFAULT_CONFIG };
+    }
   }
-  return cachedConfig;
+  return {
+    ...cachedConfig,
+    spotifyClientId:
+      process.env.SPOTIFY_CLIENT_ID?.trim() || cachedConfig.spotifyClientId,
+    spotifyClientSecret:
+      process.env.SPOTIFY_CLIENT_SECRET?.trim() || cachedConfig.spotifyClientSecret,
+  };
 }
 
 export async function saveConfig(partial) {

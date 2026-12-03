@@ -1,3 +1,8 @@
+import {
+  SPOTIFY_SHORT_HOSTS,
+  resolveSafeUrlWithRedirects,
+  validateExternalSourceUrl,
+} from '@spodown/shared';
 import { getConfig } from './config.js';
 
 const SPOTIFY_URL_REGEX =
@@ -10,22 +15,16 @@ let cachedApiToken = null;
 let cachedApiTokenExpiresAt = 0;
 
 /**
- * Resolve shortened Spotify links (spotify.link / spotify.app.link) and extract type + id.
+ * Resolve shortened Spotify links (spotify.link / spotify.app.link) safely with SSRF checks.
  */
 export async function parseSpotifyUrl(rawInput) {
-  const input = String(rawInput || '').trim();
-  if (!input) {
-    throw new Error('Vui lòng nhập link Spotify playlist, album hoặc bài hát.');
-  }
+  const validated = validateExternalSourceUrl(rawInput);
+  let candidate = validated.value;
 
-  let candidate = input;
-  if (/^https?:\/\/(spotify\.link|spotify\.app\.link)\//i.test(candidate)) {
-    const res = await fetch(candidate, {
-      method: 'GET',
-      redirect: 'follow',
-      headers: { 'User-Agent': USER_AGENT },
+  if (validated.url && SPOTIFY_SHORT_HOSTS.has(validated.url.hostname.toLowerCase())) {
+    candidate = await resolveSafeUrlWithRedirects(candidate, {
+      userAgent: USER_AGENT,
     });
-    candidate = res.url || candidate;
   }
 
   const match = candidate.match(SPOTIFY_URL_REGEX);

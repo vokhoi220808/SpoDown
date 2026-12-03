@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none">
+  <defs>
+    <linearGradient id="bgGrad" x1="12" y1="8" x2="116" y2="120" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#142920" />
+      <stop offset="55%" stop-color="#0b151c" />
+      <stop offset="100%" stop-color="#091119" />
+    </linearGradient>
+    <linearGradient id="accentGrad" x1="22" y1="20" x2="106" y2="108" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#22f070" />
+      <stop offset="60%" stop-color="#1ed760" />
+      <stop offset="100%" stop-color="#10b981" />
+    </linearGradient>
+    <linearGradient id="ringGrad" x1="20" y1="20" x2="108" y2="108" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#22f070" stop-opacity="0.7" />
+      <stop offset="100%" stop-color="#38bdf8" stop-opacity="0.35" />
+    </linearGradient>
+  </defs>
+
+  <!-- Rounded squircle base -->
+  <rect x="6" y="6" width="116" height="116" rx="28" fill="url(#bgGrad)" stroke="url(#ringGrad)" stroke-width="3" />
+
+  <!-- Subtle outer sound pulse arcs -->
+  <path d="M29 46C34 33 48 25 64 25C80 25 94 33 99 46" stroke="#1ed760" stroke-opacity="0.28" stroke-width="4" stroke-linecap="round" />
+
+  <!-- Left & Right equalizer wave bars -->
+  <rect x="30" y="50" width="10" height="30" rx="5" fill="url(#accentGrad)" opacity="0.88" />
+  <rect x="88" y="50" width="10" height="30" rx="5" fill="url(#accentGrad)" opacity="0.88" />
+
+  <!-- Center download arrow integrated as hero beat bar -->
+  <rect x="58" y="34" width="12" height="36" rx="6" fill="url(#accentGrad)" />
+  <path d="M46 62L64 81L82 62" stroke="url(#accentGrad)" stroke-width="11" stroke-linecap="round" stroke-linejoin="round" />
+
+  <!-- Bottom sound tray / horizon bar -->
+  <path d="M34 94H94" stroke="url(#accentGrad)" stroke-width="8" stroke-linecap="round" />
+</svg>

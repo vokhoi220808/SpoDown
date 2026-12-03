@@ -1,11 +1,21 @@
 {
   "name": "spo-dowlod",
-  "version": "1.0.0",
-  "description": "Web app to download Spotify playlists as MP3 files",
+  "version": "2.0.0-alpha.1",
+  "description": "SpoDown Studio Pro — Music management and audio processing platform",
   "main": "server/index.js",
   "type": "module",
+  "private": true,
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
   "scripts": {
-    "start": "node server/index.js"
+    "start": "node server/index.js",
+    "start:api": "node apps/api/src/index.js",
+    "dev:web": "npm --workspace=@spodown/web run dev",
+    "build:web": "npm --workspace=@spodown/web run build",
+    "test": "node --test tests/unit/*.test.js",
+    "lint:syntax": "node --check server/index.js && node --check apps/api/src/index.js"
   },
   "dependencies": {
     "archiver": "^7.0.1",

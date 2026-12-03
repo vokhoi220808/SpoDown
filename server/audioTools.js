@@ -1,9 +1,14 @@
 import { spawn } from 'node:child_process';
+import fsSync from 'node:fs';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import ffmpegPath from 'ffmpeg-static';
 import NodeID3 from 'node-id3';
+
+const FFMPEG_BIN =
+  process.env.FFMPEG_PATH ||
+  (ffmpegPath && fsSync.existsSync(ffmpegPath) ? ffmpegPath : 'ffmpeg');
 
 export const VALID_FORMATS = new Set(['mp3', 'm4a', 'flac', 'wav']);
 
@@ -18,7 +23,7 @@ export function getAudioMimeType(fileName) {
 export function runFfmpeg(args, signal) {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) return reject(new Error('CANCELLED'));
-    const child = spawn(ffmpegPath, args, {
+    const child = spawn(FFMPEG_BIN, args, {
       windowsHide: true,
       stdio: ['ignore', 'pipe', 'pipe'],
     });
@@ -201,7 +206,7 @@ export async function trimAudioClip({
 export async function probeAudioFile(filePath) {
   const stat = await fs.stat(filePath);
   const stderr = await new Promise((resolve) => {
-    const child = spawn(ffmpegPath, ['-hide_banner', '-i', filePath], {
+    const child = spawn(FFMPEG_BIN, ['-hide_banner', '-i', filePath], {
       windowsHide: true,
       stdio: ['ignore', 'ignore', 'pipe'],
     });

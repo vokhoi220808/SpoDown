@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import { validateExternalSourceUrl } from '@spodown/shared';
 
 const YOUTUBE_URL_REGEX =
   /^https?:\/\/(?:www\.|m\.|music\.)?(?:youtube\.com|youtu\.be)\//i;
@@ -25,6 +26,7 @@ function splitArtistAndTitle(rawTitle, fallbackChannel) {
 }
 
 function runYtDlpJson(url) {
+  const safeUrl = validateExternalSourceUrl(url).value;
   return new Promise((resolve, reject) => {
     const args = [
       '-m',
@@ -34,7 +36,8 @@ function runYtDlpJson(url) {
       '--flat-playlist',
       '--dump-single-json',
       '--no-warnings',
-      url,
+      '--',
+      safeUrl,
     ];
     const child = spawn('python', args, {
       windowsHide: true,
