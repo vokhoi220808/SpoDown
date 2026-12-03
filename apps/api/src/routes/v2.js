@@ -1,5 +1,31 @@
 import express from 'express';
+import { ROLES, createAuthMiddleware } from '@spodown/auth';
 import {
+  addTrackToPlaylist,
+  cancelUserJob,
+  countUserJobsToday,
+  createDownloadJob,
+  createUserPlaylist,
+  ensureProfile,
+  findUserDuplicates,
+  getUserJob,
+  getUserPlaylistWithItems,
+  getUserSettings,
+  listUserFavorites,
+  listUserJobs,
+  listUserPlaylists,
+  listUserTracks,
+  recordAuditLog,
+  removeTrackFromPlaylist,
+  softDeletePlaylist,
+  softDeleteTrack,
+  toggleUserFavorite,
+  updateTrackMetadata,
+  updateUserSettings,
+} from '@spodown/database';
+import {
+  NotFoundError,
+  RateLimitError,
   ValidationError,
   validateExternalSourceUrl,
   validateMediaOptions,
@@ -23,9 +49,21 @@ export function createV2Router(deps) {
     PUBLIC_MODE,
     PORT,
     runtimeState,
+    dbPool = null,
+    jwtConfig = () => ({}),
   } = deps;
 
   const router = express.Router();
+
+  const auth = createAuthMiddleware({
+    jwtConfig,
+    resolveProfile: dbPool
+      ? ({ id, email }) => ensureProfile(dbPool, { id, email })
+      : null,
+  });
+
+  const requireDbUser = [auth.requireAuth];
+  const requireAdminRole = [auth.requireAuth, auth.requireRole(ROLES.ADMIN)];
 
   router.get('/server-info', (req, res) => {
     const admin = hasAdminAccess(req);
@@ -35,11 +73,85 @@ export function createV2Router(deps) {
         publicMode: PUBLIC_MODE,
         isLocalClient: isLocalClient(req),
         isAdmin: admin,
+        authMode: dbPool ? 'supabase-jwt' : 'local-mode',
         port: PORT,
         lanUrls: admin ? getLanUrls(PORT) : [],
       },
       requestId: req.requestId,
     });
+  });
+
+  router.get('/auth/me', ...requireDbUser, async (req, res, next) => {
+    try {
+      let profile = req.user;
+      if (dbPool) {
+        profile = await ensureProfile(dbPool, {
+          id: req.user.id,
+          email: req.user.email,
+        });
+      }
+      res.json({ data: { user: profile }, requestId: req.requestId });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.delete('/account', ...requireDbUser, async (req, res, next) => {
+    try {
+      if (!dbPool) {
+        return res.status(400).json({
+          error: {
+            code: 'NOT_SUPPORTED',
+            message: 'Chế độ cục bộ không có tài khoản người dùng.',
+            requestId: req.requestId,
+          },
+        });
+      }
+      await dbPool.query(
+        'UPDATE profiles SET deleted_at = NOW(), updated_at = NOW() WHERE id = $1',
+        [req.user.id]
+      );
+      await recordAuditLog(dbPool, {
+        actorUserId: req.user.id,
+        action: 'account.delete',
+        resourceType: 'profile',
+        resourceId: req.user.id,
+        requestId: req.requestId,
+      });
+      res.json({ data: { deleted: true }, requestId: req.requestId });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.get('/settings', ...requireDbUser, async (req, res, next) => {
+    try {
+      if (!dbPool) {
+        return res.json({ data: await getPublicConfig(), requestId: req.requestId });
+      }
+      const settings = await getUserSettings(dbPool, req.user.id);
+      res.json({ data: settings, requestId: req.requestId });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.put('/settings', ...requireDbUser, async (req, res, next) => {
+    try {
+      if (!dbPool) {
+        return res.status(400).json({
+          error: {
+            code: 'NOT_SUPPORTED',
+            message: 'Chế độ cục bộ dùng /api/config.',
+            requestId: req.requestId,
+          },
+        });
+      }
+      const updated = await updateUserSettings(dbPool, req.user.id, req.body || {});
+      res.json({ data: updated, requestId: req.requestId });
+    } catch (err) {
+      next(err);
+    }
   });
 
   router.get('/config', async (req, res, next) => {
@@ -77,7 +189,27 @@ export function createV2Router(deps) {
     }
   });
 
-  router.post('/jobs', jobLimiter, async (req, res, next) => {
+  /* ---------------- Multi-User Protected Jobs ---------------- */
+
+  router.get('/jobs', ...requireDbUser, async (req, res, next) => {
+    try {
+      if (!dbPool) {
+        return res.json({
+          data: { jobs: Array.from(jobs.values()).map(serializeJob) },
+          requestId: req.requestId,
+        });
+      }
+      const list = await listUserJobs(dbPool, req.user.id, {
+        limit: req.query.limit,
+        offset: req.query.offset,
+      });
+      res.json({ data: { jobs: list }, requestId: req.requestId });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.post('/jobs', jobLimiter, auth.attachOptionalUser, async (req, res, next) => {
     try {
       if (runtimeState.isShuttingDown) {
         return res.status(503).json({
@@ -89,9 +221,59 @@ export function createV2Router(deps) {
         });
       }
 
+      if (dbPool && !req.user) {
+        return auth.requireAuth(req, res, next);
+      }
+
       const body = req.body || {};
       const validated = validateExternalSourceUrl(body.url);
       const mediaOpts = validateMediaOptions(body);
+
+      if (dbPool && req.user) {
+        const profile = await ensureProfile(dbPool, {
+          id: req.user.id,
+          email: req.user.email,
+        });
+        const usedToday = await countUserJobsToday(dbPool, req.user.id);
+        if (usedToday >= (profile?.quota_daily_jobs ?? 25)) {
+          throw new RateLimitError('Bạn đã đạt giới hạn tác vụ tải trong ngày.');
+        }
+
+        const collection =
+          body.mockCollection || (await fetchCollection(validated.value));
+        const chosen =
+          Array.isArray(body.selectedIndexes) && body.selectedIndexes.length > 0
+            ? collection.tracks.filter((t) =>
+                body.selectedIndexes.map(Number).includes(t.index)
+              )
+            : collection.tracks;
+
+        if (chosen.length === 0) {
+          throw new ValidationError('Chưa chọn bài hát nào để tải.');
+        }
+
+        const job = await createDownloadJob(dbPool, req.user.id, {
+          idempotencyKey: body.idempotencyKey || null,
+          sourceUrl: collection.url || validated.value,
+          sourcePlatform: collection.platform || 'spotify',
+          collectionName: collection.name || 'Playlist',
+          ...mediaOpts,
+          items: chosen,
+        });
+
+        await recordAuditLog(dbPool, {
+          actorUserId: req.user.id,
+          action: 'job.create',
+          resourceType: 'download_job',
+          resourceId: job.id,
+          requestId: req.requestId,
+        });
+
+        return res.status(202).json({
+          data: { jobId: job.id, job },
+          requestId: req.requestId,
+        });
+      }
 
       let collection;
       const cached = inspectCache.get(validated.value);
@@ -119,37 +301,206 @@ export function createV2Router(deps) {
     }
   });
 
-  router.get('/jobs/:jobId', (req, res) => {
-    const job = jobs.get(req.params.jobId);
-    if (!job) {
-      return res.status(404).json({
-        error: {
-          code: 'NOT_FOUND',
-          message: 'Không tìm thấy tác vụ tải.',
-          requestId: req.requestId,
-        },
-      });
-    }
-    res.json({ data: serializeJob(job), requestId: req.requestId });
-  });
-
-  router.post('/jobs/:jobId/cancel', (req, res) => {
-    const job = jobs.get(req.params.jobId);
-    if (!job) {
-      return res.status(404).json({
-        error: {
-          code: 'NOT_FOUND',
-          message: 'Không tìm thấy tác vụ tải.',
-          requestId: req.requestId,
-        },
-      });
-    }
-    job.abortController.abort();
-    res.json({ data: { cancelled: true }, requestId: req.requestId });
-  });
-
-  router.get('/library', async (req, res, next) => {
+  router.get('/jobs/:jobId', auth.attachOptionalUser, async (req, res, next) => {
     try {
+      if (dbPool) {
+        if (!req.user) return auth.requireAuth(req, res, next);
+        const job = await getUserJob(dbPool, req.user.id, req.params.jobId);
+        if (!job) throw new NotFoundError('Không tìm thấy tác vụ tải.');
+        return res.json({ data: job, requestId: req.requestId });
+      }
+
+      const job = jobs.get(req.params.jobId);
+      if (!job) throw new NotFoundError('Không tìm thấy tác vụ tải.');
+      res.json({ data: serializeJob(job), requestId: req.requestId });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.post('/jobs/:jobId/cancel', auth.attachOptionalUser, async (req, res, next) => {
+    try {
+      if (dbPool) {
+        if (!req.user) return auth.requireAuth(req, res, next);
+        const cancelled = await cancelUserJob(dbPool, req.user.id, req.params.jobId);
+        if (!cancelled) throw new NotFoundError('Không tìm thấy tác vụ tải.');
+        return res.json({ data: { cancelled: true, job: cancelled }, requestId: req.requestId });
+      }
+
+      const job = jobs.get(req.params.jobId);
+      if (!job) throw new NotFoundError('Không tìm thấy tác vụ tải.');
+      job.abortController.abort();
+      res.json({ data: { cancelled: true }, requestId: req.requestId });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  /* ---------------- Multi-User Library, Tracks, Playlists & Favorites ---------------- */
+
+  router.get('/tracks', ...requireDbUser, async (req, res, next) => {
+    try {
+      if (!dbPool) return res.json({ data: { tracks: [] }, requestId: req.requestId });
+      const tracks = await listUserTracks(dbPool, req.user.id, {
+        search: req.query.search,
+        limit: req.query.limit,
+        offset: req.query.offset,
+      });
+      res.json({ data: { tracks }, requestId: req.requestId });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.patch('/tracks/:trackId', ...requireDbUser, async (req, res, next) => {
+    try {
+      if (!dbPool) throw new NotFoundError('Yêu cầu PostgreSQL.');
+      const updated = await updateTrackMetadata(dbPool, req.user.id, req.params.trackId, {
+        title: req.body?.title,
+        artistName: req.body?.artistName,
+        albumName: req.body?.albumName,
+        lyricsPlain: req.body?.lyricsPlain,
+        expectedVersion: req.body?.expectedVersion,
+      });
+      res.json({ data: { track: updated }, requestId: req.requestId });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.delete('/tracks/:trackId', ...requireDbUser, async (req, res, next) => {
+    try {
+      if (!dbPool) throw new NotFoundError('Yêu cầu PostgreSQL.');
+      const ok = await softDeleteTrack(dbPool, req.user.id, req.params.trackId);
+      if (!ok) throw new NotFoundError('Không tìm thấy bài hát.');
+      res.json({ data: { deleted: true }, requestId: req.requestId });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.get('/tracks/duplicates', ...requireDbUser, async (req, res, next) => {
+    try {
+      if (!dbPool) return res.json({ data: { groups: [] }, requestId: req.requestId });
+      const groups = await findUserDuplicates(dbPool, req.user.id);
+      res.json({ data: { groups }, requestId: req.requestId });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.get('/playlists', ...requireDbUser, async (req, res, next) => {
+    try {
+      if (!dbPool) return res.json({ data: { playlists: [] }, requestId: req.requestId });
+      const playlists = await listUserPlaylists(dbPool, req.user.id);
+      res.json({ data: { playlists }, requestId: req.requestId });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.post('/playlists', ...requireDbUser, async (req, res, next) => {
+    try {
+      if (!dbPool) throw new ValidationError('Yêu cầu PostgreSQL.');
+      const name = String(req.body?.name || '').trim();
+      if (!name) throw new ValidationError('Vui lòng nhập tên playlist.');
+      const playlist = await createUserPlaylist(dbPool, req.user.id, { name });
+      res.status(201).json({ data: { playlist }, requestId: req.requestId });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.get('/playlists/:id', ...requireDbUser, async (req, res, next) => {
+    try {
+      if (!dbPool) throw new NotFoundError('Không tìm thấy playlist.');
+      const playlist = await getUserPlaylistWithItems(dbPool, req.user.id, req.params.id);
+      if (!playlist) throw new NotFoundError('Không tìm thấy playlist.');
+      res.json({ data: { playlist }, requestId: req.requestId });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.post('/playlists/:id/tracks', ...requireDbUser, async (req, res, next) => {
+    try {
+      if (!dbPool) throw new NotFoundError('Yêu cầu PostgreSQL.');
+      await addTrackToPlaylist(
+        dbPool,
+        req.user.id,
+        req.params.id,
+        req.body?.trackId,
+        req.body?.mediaFileId || null
+      );
+      res.json({ data: { added: true }, requestId: req.requestId });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.delete('/playlists/:id/tracks/:trackId', ...requireDbUser, async (req, res, next) => {
+    try {
+      if (!dbPool) throw new NotFoundError('Yêu cầu PostgreSQL.');
+      const removed = await removeTrackFromPlaylist(
+        dbPool,
+        req.user.id,
+        req.params.id,
+        req.params.trackId
+      );
+      if (!removed) throw new NotFoundError('Không tìm thấy bài hát trong playlist.');
+      res.json({ data: { removed: true }, requestId: req.requestId });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.delete('/playlists/:id', ...requireDbUser, async (req, res, next) => {
+    try {
+      if (!dbPool) throw new NotFoundError('Không tìm thấy playlist.');
+      const ok = await softDeletePlaylist(
+        dbPool,
+        req.user.id,
+        req.params.id,
+        req.body?.expectedVersion
+      );
+      if (!ok) throw new NotFoundError('Không tìm thấy playlist.');
+      res.json({ data: { deleted: true }, requestId: req.requestId });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.get('/favorites', ...requireDbUser, async (req, res, next) => {
+    try {
+      if (!dbPool) return res.json({ data: { favorites: [] }, requestId: req.requestId });
+      const favorites = await listUserFavorites(dbPool, req.user.id);
+      res.json({ data: { favorites }, requestId: req.requestId });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.post('/favorites/toggle', ...requireDbUser, async (req, res, next) => {
+    try {
+      if (!dbPool) throw new ValidationError('Yêu cầu PostgreSQL.');
+      const result = await toggleUserFavorite(dbPool, req.user.id, req.body?.trackId);
+      res.json({ data: result, requestId: req.requestId });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.get('/library', auth.attachOptionalUser, async (req, res, next) => {
+    try {
+      if (dbPool) {
+        if (!req.user) return auth.requireAuth(req, res, next);
+        const tracks = await listUserTracks(dbPool, req.user.id, {
+          search: req.query.search,
+          limit: req.query.limit,
+          offset: req.query.offset,
+        });
+        return res.json({ data: { tracks }, requestId: req.requestId });
+      }
       const entries = await listLibraryEntries();
       const admin = hasAdminAccess(req);
       res.json({
@@ -161,6 +512,18 @@ export function createV2Router(deps) {
     } catch (err) {
       next(err);
     }
+  });
+
+  router.get('/admin/diagnostics', ...requireAdminRole, async (req, res) => {
+    res.json({
+      data: {
+        role: req.user.role,
+        uptimeSec: Math.round(process.uptime()),
+        memoryRssMb: Math.round(process.memoryUsage().rss / (1024 * 1024)),
+        activeLocalJobs: runtimeState.getActiveJobsCount(),
+      },
+      requestId: req.requestId,
+    });
   });
 
   router.get('/lyrics', async (req, res, next) => {

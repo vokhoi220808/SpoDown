@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import archiver from 'archiver';
 import express from 'express';
 import QRCode from 'qrcode';
+import { closeDbPool, getDbPool } from '@spodown/database';
 import {
   VALID_FORMATS,
   getAudioMimeType,
@@ -84,7 +85,7 @@ const HOST = process.env.HOST || '0.0.0.0';
 const CONCURRENCY = Math.max(1, Math.min(5, Number(process.env.CONCURRENCY) || 3));
 const SHUTDOWN_TIMEOUT_MS = Math.max(1000, Number(process.env.SHUTDOWN_TIMEOUT_MS) || 10_000);
 
-export function createServerApp() {
+export function createServerApp({ dbPool = getDbPool(), jwtConfig = () => ({}) } = {}) {
 const app = express();
 app.use(requestIdMiddleware);
 app.use(securityHeaders);
@@ -1113,6 +1114,7 @@ app.post('/api/pick-folder', requireAdmin, async (_req, res) => {
 const runtimeState = {
   isShuttingDown: false,
   publicMode: PUBLIC_MODE,
+  dbPool,
   getActiveJobsCount: () =>
     Array.from(jobs.values()).filter((j) => j.status === 'running').length,
 };
@@ -1137,6 +1139,8 @@ app.use(
     PUBLIC_MODE,
     PORT,
     runtimeState,
+    dbPool,
+    jwtConfig,
   })
 );
 
@@ -1199,6 +1203,10 @@ async function shutdown(signalName = 'SIGTERM') {
       resolve();
     });
   });
+
+  if (dbPool && dbPool === getDbPool()) {
+    await closeDbPool().catch(() => {});
+  }
 }
 
 function start(port = PORT, host = HOST) {

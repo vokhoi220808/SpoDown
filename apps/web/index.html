@@ -63,6 +63,10 @@
             ?
           </button>
 
+          <button id="auth-btn" class="ghost-btn hidden" title="Tài khoản SpoDown">
+            Đăng nhập
+          </button>
+
           <button id="open-settings-btn" class="ghost-btn settings-btn admin-only" title="Cài đặt Spotify API &amp; Mặc định">
             <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
               <circle cx="12" cy="12" r="3" />
@@ -776,6 +780,43 @@
           </div>
           <p class="setting-desc">Hỗ trợ thêm phím Media trên bàn phím &amp; tai nghe Bluetooth (MediaSession API).</p>
         </div>
+      </div>
+    </div>
+
+    <!-- Supabase Auth Modal -->
+    <div id="auth-modal" class="modal hidden" role="dialog" aria-modal="true">
+      <div class="modal-backdrop"></div>
+      <div class="modal-card">
+        <div class="modal-header">
+          <h3 id="auth-modal-title">Đăng nhập tài khoản</h3>
+          <button class="icon-btn modal-close">&times;</button>
+        </div>
+        <div id="auth-logged-in-view" class="modal-body hidden">
+          <p class="creator">Đang đăng nhập với email: <strong id="auth-user-email"></strong></p>
+          <div class="modal-footer">
+            <button type="button" id="auth-logout-btn" class="secondary-btn">Đăng xuất</button>
+          </div>
+        </div>
+        <form id="auth-form" class="modal-body">
+          <div class="input-mode-pills">
+            <button type="button" class="filter-chip active" data-authmode="login">Đăng nhập</button>
+            <button type="button" class="filter-chip" data-authmode="register">Đăng ký</button>
+            <button type="button" class="filter-chip" data-authmode="reset">Quên mật khẩu</button>
+          </div>
+          <label class="field-box">
+            <span>Email</span>
+            <input id="auth-email" type="email" required placeholder="you@example.com" />
+          </label>
+          <label id="auth-password-wrap" class="field-box">
+            <span>Mật khẩu</span>
+            <input id="auth-password" type="password" minlength="6" placeholder="Ít nhất 6 ký tự" />
+          </label>
+          <div id="auth-msg" class="alert hidden"></div>
+          <div class="modal-footer">
+            <button type="button" class="secondary-btn modal-close">Đóng</button>
+            <button type="submit" id="auth-submit-btn" class="primary-btn">Đăng nhập</button>
+          </div>
+        </form>
       </div>
     </div>
 

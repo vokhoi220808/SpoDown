@@ -1,4 +1,14 @@
 import { apiUrl } from './modules/config.js';
+import {
+  getAccessToken,
+  getSessionUser,
+  isSupabaseAuthEnabled,
+  onAuthStateChange,
+  sendPasswordReset,
+  signInWithPassword,
+  signOut,
+  signUpWithPassword,
+} from './modules/auth.js';
 import { FALLBACK_COVER, escapeHtml, formatDuration, formatSeconds, formatSize, parseLrc } from './modules/utils.js';
 import { applyStudioTheme as applyStudioThemeHelper, applyThemeColor } from './modules/theme.js';
 import { showToast as showToastHelper, showAlert as showAlertHelper } from './modules/notifications.js';
@@ -2632,6 +2642,110 @@ window.addEventListener('drop', async (e) => {
     showToast('Không tìm thấy link Spotify hoặc YouTube hợp lệ.');
   }
 });
+
+// Supabase Auth UI integration (active when VITE_SUPABASE_URL & VITE_SUPABASE_ANON_KEY are set)
+const authBtn = document.getElementById('auth-btn');
+const authModal = document.getElementById('auth-modal');
+const authForm = document.getElementById('auth-form');
+const authLoggedView = document.getElementById('auth-logged-in-view');
+const authUserEmail = document.getElementById('auth-user-email');
+const authLogoutBtn = document.getElementById('auth-logout-btn');
+const authEmailInput = document.getElementById('auth-email');
+const authPasswordInput = document.getElementById('auth-password');
+const authPasswordWrap = document.getElementById('auth-password-wrap');
+const authSubmitBtn = document.getElementById('auth-submit-btn');
+const authMsg = document.getElementById('auth-msg');
+let currentAuthMode = 'login';
+
+function updateAuthUi(user) {
+  if (!authBtn) return;
+  if (!isSupabaseAuthEnabled) {
+    authBtn.classList.add('hidden');
+    return;
+  }
+  authBtn.classList.remove('hidden');
+  if (user) {
+    authBtn.textContent = user.email ? user.email.split('@')[0] : 'Tài khoản';
+    authForm?.classList.add('hidden');
+    authLoggedView?.classList.remove('hidden');
+    if (authUserEmail) authUserEmail.textContent = user.email || user.id;
+  } else {
+    authBtn.textContent = 'Đăng nhập';
+    authForm?.classList.remove('hidden');
+    authLoggedView?.classList.add('hidden');
+  }
+}
+
+if (isSupabaseAuthEnabled) {
+  const nativeFetch = window.fetch.bind(window);
+  window.fetch = async (input, init = {}) => {
+    const token = await getAccessToken();
+    const urlStr = typeof input === 'string' ? input : input?.url || '';
+    if (token && urlStr.includes('/api/v2/')) {
+      const headers = new Headers(init.headers || {});
+      if (!headers.has('Authorization')) headers.set('Authorization', `Bearer ${token}`);
+      return nativeFetch(input, { ...init, headers });
+    }
+    return nativeFetch(input, init);
+  };
+
+  authBtn?.addEventListener('click', () => {
+    authMsg?.classList.add('hidden');
+    openModal(authModal);
+  });
+
+  document.querySelectorAll('[data-authmode]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      currentAuthMode = btn.dataset.authmode;
+      document.querySelectorAll('[data-authmode]').forEach((b) =>
+        b.classList.toggle('active', b === btn)
+      );
+      authPasswordWrap?.classList.toggle('hidden', currentAuthMode === 'reset');
+      if (authSubmitBtn) {
+        authSubmitBtn.textContent =
+          currentAuthMode === 'login'
+            ? 'Đăng nhập'
+            : currentAuthMode === 'register'
+            ? 'Tạo tài khoản'
+            : 'Gửi email đặt lại mật khẩu';
+      }
+    });
+  });
+
+  authForm?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    authMsg?.classList.add('hidden');
+    try {
+      const email = authEmailInput.value.trim();
+      const password = authPasswordInput.value;
+      if (currentAuthMode === 'login') {
+        await signInWithPassword(email, password);
+        showToast('Đăng nhập thành công!');
+        closeAllModals();
+      } else if (currentAuthMode === 'register') {
+        await signUpWithPassword(email, password);
+        authMsg.textContent = 'Đã gửi email xác thực. Vui lòng kiểm tra hộp thư của bạn.';
+        authMsg.className = 'alert info';
+      } else {
+        await sendPasswordReset(email);
+        authMsg.textContent = 'Đã gửi link đặt lại mật khẩu qua email.';
+        authMsg.className = 'alert info';
+      }
+    } catch (err) {
+      authMsg.textContent = err.message || 'Lỗi xác thực.';
+      authMsg.className = 'alert';
+    }
+  });
+
+  authLogoutBtn?.addEventListener('click', async () => {
+    await signOut();
+    showToast('Đã đăng xuất.');
+    closeAllModals();
+  });
+
+  getSessionUser().then(updateAuthUi);
+  onAuthStateChange((user) => updateAuthUi(user));
+}
 
 // Initial load
 loadServerAndConfig().then(loadLibrary);

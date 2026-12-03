@@ -1,0 +1,10 @@
+{
+  "name": "@spodown/database",
+  "version": "2.0.0",
+  "type": "module",
+  "main": "src/index.js",
+  "dependencies": {
+    "@spodown/shared": "*",
+    "pg": "^8.16.0"
+  }
+}

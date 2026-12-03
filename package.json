@@ -14,14 +14,20 @@
     "start:api": "node apps/api/src/index.js",
     "dev:web": "npm --workspace=@spodown/web run dev",
     "build:web": "npm --workspace=@spodown/web run build",
-    "test": "node --test tests/unit/*.test.js",
+    "test": "node --test tests/unit/*.test.js tests/integration/*.test.js tests/security/*.test.js",
     "lint:syntax": "node --check server/index.js && node --check apps/api/src/index.js"
   },
   "dependencies": {
+    "@supabase/supabase-js": "^2.120.0",
     "archiver": "^7.0.1",
     "express": "^4.21.2",
     "ffmpeg-static": "^5.2.0",
+    "jose": "^6.2.19",
     "node-id3": "^0.2.8",
+    "pg": "^8.23.1",
     "qrcode": "^1.5.4"
+  },
+  "devDependencies": {
+    "pg-mem": "^3.0.14"
   }
 }
