@@ -1,0 +1,10 @@
+node_modules
+downloads
+data
+.env
+.env.*
+!.env.example
+coverage
+legacy
+SpoDown.bat
+SpoDown-Public.bat
