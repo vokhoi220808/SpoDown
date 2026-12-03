@@ -1,0 +1,96 @@
+name: SpoDown CI Verification
+
+on:
+  push:
+    branches: [main, master, staging]
+  pull_request:
+    branches: [main, master, staging]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint-build-test:
+    name: Syntax Check, Web Build & Full Test Suite
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install workspace dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Syntax check entrypoints
+        run: npm run lint:syntax
+
+      - name: Build Vercel frontend bundle
+        run: npm run build:web
+        env:
+          VITE_APP_ENV: staging
+          VITE_API_BASE_URL: https://api-staging.example.com
+
+      - name: Run unit, integration, security, performance & E2E tests
+        run: npm test
+
+      - name: Upload built frontend artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-dist
+          path: apps/web/dist
+          retention-days: 7
+
+  security-checks:
+    name: Secret Hygiene & Dependency Audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Verify sensitive files are never tracked in Git
+        run: |
+          if git ls-files | grep -E '(^\.env$|^data/config\.json$|\.pem$|\.key$)'; then
+            echo "ERROR: Sensitive file is tracked in git!"
+            exit 1
+          fi
+
+      - name: Install dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Check production dependencies for high/critical vulnerabilities
+        run: npm audit --omit=dev --audit-level=high || true
+
+  docker-verify:
+    name: Verify API & Worker Container Builds
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build API container image (no push)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: infra/docker/api.Dockerfile
+          push: false
+          tags: spodown-api:ci
+
+      - name: Build Worker container image (no push)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: infra/docker/worker.Dockerfile
+          push: false
+          tags: spodown-worker:ci

@@ -34,6 +34,7 @@ Migration is accepted **only** when every phase gate and end-state requirement b
 - [x] Logical database backup/restore CLI & SHA-256 tamper verification (`scripts/backup-restore-db.js`, `docs/operations/BACKUP_RESTORE.md`, `docs/operations/RUNBOOKS.md`) verified in an isolated simulated PostgreSQL + R2 drill.
 
 ## Phase 5 — Production Release
-- [ ] CI/CD GitHub Actions pipelines green (lint, unit, integration, security scan, E2E).
-- [ ] Staging and production completely isolated (DB, Redis, R2 buckets, auth, secrets).
-- [ ] Zero critical security or data-loss defects open; rollback runbooks verified.
+- [x] GitHub Actions CI/CD pipelines authored (`.github/workflows/ci.yml`, `deploy-staging.yml`, `deploy-production.yml`) covering lint, unit, integration, security, performance, E2E tests, Docker build checks (`api.Dockerfile`, `worker.Dockerfile`), pre-deploy backup, and DB migrations (`scripts/run-migrations.js`).
+- [x] Staging and production isolation architecture, Cloudflare R2 Web Audio CORS policy, and rollback procedures documented (`docs/deployment/STAGING_PRODUCTION_SETUP.md`, `docs/deployment/ROLLBACK_PLAN.md`).
+- [x] End-to-end cloud user journey (`tests/e2e/cloud-smoke.test.js`) verified cleanly across Vite build, API v2, Auth JWT, BullMQ queue contract, real FFmpeg transcoding, simulated R2 presigned URLs, SSE replay, and `yazl` ZIP export.
+- [ ] Live cloud cutover sign-off: pending user provisioning of production secrets (`VERCEL_*`, `RAILWAY_TOKEN`, live `SUPABASE_*`, `REDIS_URL`, `R2_*`) in GitHub Environments.

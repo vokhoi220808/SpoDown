@@ -1,0 +1,54 @@
+name: Deploy Staging
+
+on:
+  push:
+    branches: [staging]
+  workflow_dispatch:
+
+jobs:
+  deploy-staging:
+    name: Deploy Frontend (Vercel), Migrations, API & Worker (Railway)
+    runs-on: ubuntu-latest
+    environment: staging
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies & run CI tests
+        run: |
+          npm ci --ignore-scripts
+          npm run lint:syntax
+          npm test
+
+      - name: Run PostgreSQL staging migrations
+        if: ${{ secrets.STAGING_DATABASE_URL != '' }}
+        env:
+          DATABASE_URL: ${{ secrets.STAGING_DATABASE_URL }}
+        run: npm run db:migrate
+
+      - name: Deploy Railway API & Worker (Staging)
+        if: ${{ secrets.RAILWAY_TOKEN != '' }}
+        env:
+          RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
+        run: |
+          npx --yes @railway/cli up --service "${{ vars.RAILWAY_API_SERVICE_STAGING || 'spodown-api-staging' }}" --detach
+          npx --yes @railway/cli up --service "${{ vars.RAILWAY_WORKER_SERVICE_STAGING || 'spodown-worker-staging' }}" --detach
+
+      - name: Deploy Frontend to Vercel (Preview/Staging)
+        if: ${{ secrets.VERCEL_TOKEN != '' }}
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+        run: npx --yes vercel deploy --token="$VERCEL_TOKEN"
+
+      - name: Post-deploy smoke verification
+        if: ${{ vars.STAGING_API_URL != '' }}
+        run: |
+          curl -fsS "${{ vars.STAGING_API_URL }}/api/v2/health/live"
+          curl -fsS "${{ vars.STAGING_API_URL }}/api/v2/health/ready"

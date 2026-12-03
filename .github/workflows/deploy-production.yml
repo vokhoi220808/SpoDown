@@ -1,0 +1,66 @@
+name: Deploy Production
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Release Git tag or commit SHA to deploy'
+        required: true
+        default: 'master'
+
+jobs:
+  deploy-production:
+    name: Production Gate, Backup Snapshot, Migrate & Deploy
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.release_tag }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install & verify release gate
+        run: |
+          npm ci --ignore-scripts
+          npm run lint:syntax
+          npm run build:web
+          npm test
+
+      - name: Take pre-migration logical database backup
+        if: ${{ secrets.PROD_DATABASE_URL != '' }}
+        env:
+          DATABASE_URL: ${{ secrets.PROD_DATABASE_URL }}
+        run: npm run db:backup -- ./pre-deploy-backup.json
+
+      - name: Apply PostgreSQL production migrations
+        if: ${{ secrets.PROD_DATABASE_URL != '' }}
+        env:
+          DATABASE_URL: ${{ secrets.PROD_DATABASE_URL }}
+        run: npm run db:migrate
+
+      - name: Deploy Railway API & Worker (Production)
+        if: ${{ secrets.RAILWAY_TOKEN != '' }}
+        env:
+          RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
+        run: |
+          npx --yes @railway/cli up --service "${{ vars.RAILWAY_API_SERVICE_PROD || 'spodown-api-prod' }}" --detach
+          npx --yes @railway/cli up --service "${{ vars.RAILWAY_WORKER_SERVICE_PROD || 'spodown-worker-prod' }}" --detach
+
+      - name: Deploy Frontend to Vercel (Production)
+        if: ${{ secrets.VERCEL_TOKEN != '' }}
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+        run: npx --yes vercel deploy --prod --token="$VERCEL_TOKEN"
+
+      - name: Production readiness smoke probe
+        if: ${{ vars.PROD_API_URL != '' }}
+        run: |
+          curl -fsS "${{ vars.PROD_API_URL }}/api/v2/health/live"
+          curl -fsS "${{ vars.PROD_API_URL }}/api/v2/health/ready"

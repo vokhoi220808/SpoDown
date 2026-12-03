@@ -3,23 +3,27 @@ FROM node:22-bookworm-slim
 ENV NODE_ENV=production
 WORKDIR /app
 
-# Install Python, yt-dlp, FFmpeg, and ca-certificates for isolated media workers
+# Install Python, yt-dlp, yt-dlp-ejs, and FFmpeg for isolated media workers
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ffmpeg \
     python3 \
     python3-pip \
     ca-certificates \
     curl \
-  && python3 -m pip install --no-cache-dir --break-system-packages yt-dlp \
+  && python3 -m pip install --no-cache-dir --break-system-packages yt-dlp yt-dlp-ejs \
   && rm -rf /var/lib/apt/lists/*
 
 COPY package.json package-lock.json ./
 COPY packages/shared/package.json ./packages/shared/
 COPY packages/database/package.json ./packages/database/
+COPY packages/auth/package.json ./packages/auth/
 COPY packages/queue/package.json ./packages/queue/
 COPY packages/storage/package.json ./packages/storage/
 COPY packages/media/package.json ./packages/media/
+COPY packages/observability/package.json ./packages/observability/
+COPY apps/api/package.json ./apps/api/
 COPY apps/worker/package.json ./apps/worker/
+COPY apps/web/package.json ./apps/web/
 
 RUN npm ci --omit=dev --ignore-scripts
 
