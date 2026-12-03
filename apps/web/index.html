@@ -554,6 +554,17 @@
         </div>
         <form id="settings-form" class="modal-body">
           <div class="setting-group">
+            <h4>Kết nối Backend API (Railway / Tunnel)</h4>
+            <p class="setting-desc">
+              Khi chạy frontend trên Vercel, nhập URL dịch vụ Backend API (Railway) để kích hoạt tải nhạc, phân tích Spotify/YouTube và thư viện cloud. Để trống nếu chạy cùng máy chủ local.
+            </p>
+            <label class="field-box">
+              <span>Backend API Base URL</span>
+              <input id="cfg-api-base-url" type="url" placeholder="https://spodown-api.up.railway.app" />
+            </label>
+          </div>
+
+          <div class="setting-group">
             <h4>Spotify API (Tùy chọn — mở khóa playlist &gt;100 bài)</h4>
             <p class="setting-desc">
               Mặc định app chạy không cần API key (tối đa 100 bài/playlist). Nếu muốn tải playlist hàng trăm bài,

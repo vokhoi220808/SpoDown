@@ -4,7 +4,7 @@
   "outputDirectory": "dist",
   "rewrites": [
     {
-      "source": "/((?!assets/|logo\\.svg|favicon\\.ico).*)",
+      "source": "/((?!api/|assets/|logo\\.svg|favicon\\.ico).*)",
       "destination": "/index.html"
     }
   ],

@@ -1,4 +1,10 @@
-import { apiUrl } from './modules/config.js';
+import {
+  apiUrl,
+  getApiBaseUrl,
+  isRemoteStaticHostWithoutBackend,
+  parseJsonResponse,
+  setApiBaseUrl,
+} from './modules/config.js';
 import {
   getAccessToken,
   getSessionUser,
@@ -145,6 +151,7 @@ const el = {
 
   settingsModal: document.getElementById('settings-modal'),
   settingsForm: document.getElementById('settings-form'),
+  cfgApiBaseUrl: document.getElementById('cfg-api-base-url'),
   cfgClientId: document.getElementById('cfg-client-id'),
   cfgClientSecret: document.getElementById('cfg-client-secret'),
   cfgDefaultDir: document.getElementById('cfg-default-dir'),
@@ -1056,9 +1063,11 @@ async function loadLyricsForTrack(track) {
 
   try {
     const res = await fetch(
-      `/api/lyrics?title=${encodeURIComponent(track.title)}&artist=${encodeURIComponent(track.artist)}&durationMs=${Number(track.durationMs) || 0}`
+      apiUrl(
+        `/api/lyrics?title=${encodeURIComponent(track.title)}&artist=${encodeURIComponent(track.artist)}&durationMs=${Number(track.durationMs) || 0}`
+      )
     );
-    const data = await res.json();
+    const data = await parseJsonResponse(res);
     const synced = parseLrc(data.syncedLyrics);
 
     if (synced.length > 0) {
@@ -1354,7 +1363,7 @@ async function inspectUrl(url) {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ url }),
     });
-    const data = await res.json();
+    const data = await parseJsonResponse(res);
     if (!res.ok) throw new Error(data.error || 'Lỗi không xác định');
 
     closeEventSource();
@@ -1429,7 +1438,7 @@ async function startDownloadJob(url, selectedIndexes = null) {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ url, selectedIndexes, ...getJobOptionsPayload() }),
     });
-    const data = await res.json();
+    const data = await parseJsonResponse(res);
     if (!res.ok) throw new Error(data.error || 'Không thể bắt đầu tải.');
 
     state.jobId = data.jobId;
@@ -1465,7 +1474,7 @@ el.watchPlaylistBtn.addEventListener('click', async () => {
       normalizeAudio: el.normalizeAudioCheck.checked,
     }),
   });
-  const data = await res.json();
+  const data = await parseJsonResponse(res);
   if (!res.ok) return showToast(data.error || 'Không thể theo dõi playlist.');
   showToast(`Đã thêm "${state.collection.name}" vào danh sách theo dõi bài mới!`);
 });
@@ -1542,7 +1551,7 @@ async function runBatchQueue() {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ url: item.url, ...getJobOptionsPayload() }),
         });
-        const data = await res.json();
+        const data = await parseJsonResponse(res);
         if (!res.ok) throw new Error(data.error || 'Lỗi khởi tạo');
 
         item.jobId = data.jobId;
@@ -1554,7 +1563,7 @@ async function runBatchQueue() {
         while (true) {
           await new Promise((r) => setTimeout(r, 1400));
           const jRes = await fetch(apiUrl(`/api/jobs/${encodeURIComponent(item.jobId)}`));
-          const job = await jRes.json();
+          const job = await parseJsonResponse(jRes);
           item.completed = job.completed;
           item.total = job.total;
           renderBatchQueue();
@@ -1592,13 +1601,13 @@ async function loadLibrary() {
       requests.push(fetch(apiUrl('/api/watched')));
     }
     const [libRes, colRes, watchRes] = await Promise.all(requests);
-    const libData = await libRes.json();
-    const colData = await colRes.json();
+    const libData = await parseJsonResponse(libRes);
+    const colData = await parseJsonResponse(colRes);
     state.libraryEntries = libData.entries || [];
     state.favorites = new Set(colData.favorites || []);
     state.customPlaylists = colData.playlists || [];
     if (watchRes) {
-      const watchData = await watchRes.json();
+      const watchData = await parseJsonResponse(watchRes);
       state.watchedPlaylists = watchData.watched || [];
     }
 
@@ -1767,7 +1776,7 @@ function renderSyncAndDedupView() {
           const res = await fetch(apiUrl(`/api/watched/${encodeURIComponent(w.watchId)}/sync`), {
             method: 'POST',
           });
-          const data = await res.json();
+          const data = await parseJsonResponse(res);
           if (!res.ok) throw new Error(data.error || 'Lỗi đồng bộ');
           if (data.newCount === 0) {
             showToast(`"${w.name}" chưa có bài hát mới.`);
@@ -1851,24 +1860,33 @@ function renderSyncAndDedupView() {
 
   scanBtn.addEventListener('click', async () => {
     scanBtn.disabled = true;
-    const res = await fetch(apiUrl('/api/library/duplicates'));
-    state.duplicatesReport = await res.json();
-    scanBtn.disabled = false;
-    renderDupResults(state.duplicatesReport);
+    try {
+      const res = await fetch(apiUrl('/api/library/duplicates'));
+      state.duplicatesReport = await parseJsonResponse(res);
+      renderDupResults(state.duplicatesReport);
+    } catch (err) {
+      showToast(err.message);
+    } finally {
+      scanBtn.disabled = false;
+    }
   });
 
   cleanBtn.addEventListener('click', async () => {
     if (!state.duplicatesReport) return;
-    const targets = state.duplicatesReport.groups.flatMap((g) => g.extras);
-    const res = await fetch(apiUrl('/api/library/deduplicate'), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ items: targets }),
-    });
-    const data = await res.json();
-    showToast(`Đã dọn dẹp ${data.deleted || 0} bản trùng lặp!`);
-    state.duplicatesReport = null;
-    loadLibrary();
+    try {
+      const targets = state.duplicatesReport.groups.flatMap((g) => g.extras);
+      const res = await fetch(apiUrl('/api/library/deduplicate'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ items: targets }),
+      });
+      const data = await parseJsonResponse(res);
+      showToast(`Đã dọn dẹp ${data.deleted || 0} bản trùng lặp!`);
+      state.duplicatesReport = null;
+      loadLibrary();
+    } catch (err) {
+      showToast(err.message);
+    }
   });
 
   el.libraryList.appendChild(dupCard);
@@ -2103,9 +2121,9 @@ async function openProbeModal(entryId, track) {
   openModal(el.probeModal);
   try {
     const res = await fetch(
-      `/api/library/${encodeURIComponent(entryId)}/tracks/${encodeURIComponent(track.fileName)}/probe`
+      apiUrl(`/api/library/${encodeURIComponent(entryId)}/tracks/${encodeURIComponent(track.fileName)}/probe`)
     );
-    const info = await res.json();
+    const info = await parseJsonResponse(res);
     if (!res.ok) throw new Error(info.error || 'Lỗi phân tích');
     el.probeBody.innerHTML = `
       <p class="creator"><strong>${escapeHtml(info.fileName)}</strong></p>
@@ -2140,7 +2158,7 @@ el.convertForm.addEventListener('submit', async (e) => {
   try {
     const format = el.convFormat.value;
     const res = await fetch(
-      `/api/library/${encodeURIComponent(state.convertTarget.entryId)}/convert`,
+      apiUrl(`/api/library/${encodeURIComponent(state.convertTarget.entryId)}/convert`),
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -2152,7 +2170,7 @@ el.convertForm.addEventListener('submit', async (e) => {
       }
     );
     if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
+      const err = await parseJsonResponse(res).catch((e) => ({ error: e.message }));
       throw new Error(err.error || 'Lỗi chuyển đổi.');
     }
     const blob = await res.blob();
@@ -2222,9 +2240,9 @@ async function openTagEditor(entryId, track) {
 
   try {
     const res = await fetch(
-      `/api/library/${encodeURIComponent(entryId)}/tracks/${encodeURIComponent(track.fileName)}/tags`
+      apiUrl(`/api/library/${encodeURIComponent(entryId)}/tracks/${encodeURIComponent(track.fileName)}/tags`)
     );
-    const data = await res.json();
+    const data = await parseJsonResponse(res);
     if (res.ok) {
       el.tagTitle.value = data.title || track.title;
       el.tagArtist.value = data.artist || track.artist;
@@ -2262,14 +2280,14 @@ el.tagForm.addEventListener('submit', async (e) => {
   if (state.tagNewCoverDataUrl) payload.coverDataUrl = state.tagNewCoverDataUrl;
 
   const res = await fetch(
-    `/api/library/${encodeURIComponent(state.tagTarget.entryId)}/tracks/${encodeURIComponent(state.tagTarget.fileName)}/tags`,
+    apiUrl(`/api/library/${encodeURIComponent(state.tagTarget.entryId)}/tracks/${encodeURIComponent(state.tagTarget.fileName)}/tags`),
     {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
     }
   );
-  const data = await res.json();
+  const data = await parseJsonResponse(res).catch((err) => ({ error: err.message }));
   if (!res.ok) {
     el.tagMsg.textContent = data.error || 'Không thể lưu thẻ ID3.';
     el.tagMsg.className = 'alert';
@@ -2319,7 +2337,7 @@ el.trimForm.addEventListener('submit', async (e) => {
   try {
     const { entryId, track } = state.trimTarget;
     const res = await fetch(
-      `/api/library/${encodeURIComponent(entryId)}/tracks/${encodeURIComponent(track.fileName)}/trim`,
+      apiUrl(`/api/library/${encodeURIComponent(entryId)}/tracks/${encodeURIComponent(track.fileName)}/trim`),
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -2332,7 +2350,7 @@ el.trimForm.addEventListener('submit', async (e) => {
       }
     );
     if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
+      const err = await parseJsonResponse(res).catch((e) => ({ error: e.message }));
       throw new Error(err.error || 'Lỗi cắt nhạc.');
     }
     const blob = await res.blob();
@@ -2364,7 +2382,7 @@ async function openLocalFolder(folderPath) {
     body: JSON.stringify({ folderPath }),
   });
   if (!res.ok) {
-    const data = await res.json().catch(() => ({}));
+    const data = await parseJsonResponse(res).catch((err) => ({ error: err.message }));
     showToast(data.error || 'Không thể mở thư mục.');
   }
 }
@@ -2372,28 +2390,40 @@ async function openLocalFolder(folderPath) {
 async function pickFolderIntoInput(targetInput) {
   try {
     const res = await fetch(apiUrl('/api/pick-folder'), { method: 'POST' });
-    const data = await res.json();
+    const data = await parseJsonResponse(res);
     if (!res.ok) return showToast(data.error || 'Không thể mở hộp thoại chọn thư mục.');
     if (!data.cancelled && data.folderPath) {
       targetInput.value = data.folderPath;
       showToast(`Đã chọn thư mục: ${data.folderPath}`);
     }
-  } catch {
-    showToast('Lỗi mở hộp thoại chọn thư mục.');
+  } catch (err) {
+    showToast(err?.message || 'Lỗi mở hộp thoại chọn thư mục.');
   }
 }
 
 async function loadServerAndConfig() {
+  if (el.cfgApiBaseUrl) {
+    el.cfgApiBaseUrl.value = getApiBaseUrl();
+  }
+  if (isRemoteStaticHostWithoutBackend()) {
+    el.apiStatusDot.classList.remove('online');
+    el.apiStatusDot.title = 'Chưa kết nối Backend API (Railway). Bấm Cài đặt để cấu hình URL Backend.';
+    showAlert(
+      'Đang chạy giao diện tĩnh trên Cloud (Vercel). Để phân tích & tải nhạc Spotify/YouTube, hãy mở Cài đặt ⚙ để nhập URL Backend API (Railway) hoặc gắn biến VITE_API_BASE_URL.'
+    );
+    return;
+  }
+
   try {
     const [infoRes, cfgRes] = await Promise.all([
       fetch(apiUrl('/api/server-info')),
       fetch(apiUrl('/api/config')),
     ]);
-    state.serverInfo = await infoRes.json();
+    state.serverInfo = await parseJsonResponse(infoRes);
     document.body.classList.toggle('is-public-client', !state.serverInfo.isAdmin);
     el.publicModePill.classList.toggle('hidden', !state.serverInfo.publicMode);
 
-    const cfg = await cfgRes.json();
+    const cfg = await parseJsonResponse(cfgRes);
     el.apiStatusDot.classList.toggle('online', Boolean(cfg.hasSpotifyApi));
     el.apiStatusDot.title = cfg.hasSpotifyApi
       ? 'Đã kết nối Spotify API (>100 bài)'
@@ -2429,6 +2459,21 @@ el.openSettingsBtn.addEventListener('click', () => {
 el.settingsForm.addEventListener('submit', async (e) => {
   e.preventDefault();
   el.settingsMsg.classList.add('hidden');
+  if (el.cfgApiBaseUrl) {
+    const rawApi = el.cfgApiBaseUrl.value.trim();
+    if (rawApi && !/^https?:\/\//i.test(rawApi)) {
+      el.settingsMsg.textContent = 'Backend API URL phải bắt đầu bằng https:// hoặc http://';
+      el.settingsMsg.className = 'alert';
+      return;
+    }
+    setApiBaseUrl(rawApi);
+    if (isRemoteStaticHostWithoutBackend()) {
+      showToast('Đã xóa URL Backend API cục bộ.');
+      closeAllModals();
+      loadServerAndConfig();
+      return;
+    }
+  }
   const payload = {
     spotifyClientId: el.cfgClientId.value.trim(),
     defaultOutputDir: el.cfgDefaultDir.value.trim(),
@@ -2441,21 +2486,28 @@ el.settingsForm.addEventListener('submit', async (e) => {
   if (el.cfgClientSecret.value.trim()) {
     payload.spotifyClientSecret = el.cfgClientSecret.value.trim();
   }
-  const res = await fetch(apiUrl('/api/config'), {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload),
-  });
-  const data = await res.json();
-  if (!res.ok) {
-    el.settingsMsg.textContent = data.error || 'Không thể lưu cài đặt.';
+  try {
+    const res = await fetch(apiUrl('/api/config'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const data = await parseJsonResponse(res);
+    if (!res.ok) {
+      el.settingsMsg.textContent = data.error || 'Không thể lưu cài đặt.';
+      el.settingsMsg.className = 'alert';
+      return;
+    }
+    el.cfgClientSecret.value = '';
+    showAlert('');
+    await loadServerAndConfig();
+    await loadLibrary();
+    showToast('Đã lưu cài đặt thành công!');
+    closeAllModals();
+  } catch (err) {
+    el.settingsMsg.textContent = err?.message || 'Không thể kết nối tới Backend API.';
     el.settingsMsg.className = 'alert';
-    return;
   }
-  el.cfgClientSecret.value = '';
-  await loadServerAndConfig();
-  showToast('Đã lưu cài đặt thành công!');
-  closeAllModals();
 });
 
 /* ---------------- Event Wiring & Drag/Drop ---------------- */
@@ -2592,16 +2644,20 @@ el.cancelBtn.addEventListener('click', async () => {
 el.retryBtn.addEventListener('click', async () => {
   if (!state.jobId) return;
   showAlert('');
-  const res = await fetch(apiUrl(`/api/jobs/${encodeURIComponent(state.jobId)}/retry`), {
-    method: 'POST',
-  });
-  const data = await res.json();
-  if (!res.ok) return showAlert(data.error || 'Không thể tải lại.');
-  state.autoZipJobId = null;
-  state.tracks = data.job.tracks;
-  renderVisibleTracks();
-  updateOverallProgress(data.job);
-  attachJobStream(data.job);
+  try {
+    const res = await fetch(apiUrl(`/api/jobs/${encodeURIComponent(state.jobId)}/retry`), {
+      method: 'POST',
+    });
+    const data = await parseJsonResponse(res);
+    if (!res.ok) return showAlert(data.error || 'Không thể tải lại.');
+    state.autoZipJobId = null;
+    state.tracks = data.job.tracks;
+    renderVisibleTracks();
+    updateOverallProgress(data.job);
+    attachJobStream(data.job);
+  } catch (err) {
+    showAlert(err.message);
+  }
 });
 
 el.refreshLibraryBtn.addEventListener('click', loadLibrary);
