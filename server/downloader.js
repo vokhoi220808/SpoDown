@@ -6,6 +6,8 @@ import { VALID_FORMATS, transcodeAudio } from './audioTools.js';
 import { fetchLyrics } from './lyrics.js';
 
 const VALID_BITRATES = new Set(['128', '192', '256', '320']);
+const PYTHON_BIN =
+  process.env.PYTHON_BIN || (process.platform === 'win32' ? 'python' : 'python3');
 
 /**
  * Remove characters invalid on Windows/macOS/Linux filesystems while preserving Unicode.
@@ -176,7 +178,7 @@ async function findYouTubeCandidates(track, signal) {
     `ytsearch5:${query}`,
   ];
 
-  const { stdout } = await runCommand('python', args, { signal });
+  const { stdout } = await runCommand(PYTHON_BIN, args, { signal });
   const data = JSON.parse(stdout);
   const ranked = rankCandidates(data.entries, track);
   if (ranked.length === 0) {
@@ -268,7 +270,7 @@ export async function downloadTrackToMp3({
     ];
 
     try {
-      await runCommand('python', ytdlpArgs, {
+      await runCommand(PYTHON_BIN, ytdlpArgs, {
         signal,
         onLine: (line) => {
           const pctMatch = line.match(/\[download\]\s+(\d+(?:\.\d+)?)%/);

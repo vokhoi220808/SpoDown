@@ -7,6 +7,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     ffmpeg \
     python3 \
     python3-pip \
+    python-is-python3 \
     ca-certificates \
     curl \
   && python3 -m pip install --no-cache-dir --break-system-packages yt-dlp yt-dlp-ejs \

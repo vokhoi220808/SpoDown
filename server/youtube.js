@@ -3,6 +3,8 @@ import { validateExternalSourceUrl } from '@spodown/shared';
 
 const YOUTUBE_URL_REGEX =
   /^https?:\/\/(?:www\.|m\.|music\.)?(?:youtube\.com|youtu\.be)\//i;
+const PYTHON_BIN =
+  process.env.PYTHON_BIN || (process.platform === 'win32' ? 'python' : 'python3');
 
 export function isYouTubeUrl(rawUrl) {
   return YOUTUBE_URL_REGEX.test(String(rawUrl || '').trim());
@@ -39,7 +41,7 @@ function runYtDlpJson(url) {
       '--',
       safeUrl,
     ];
-    const child = spawn('python', args, {
+    const child = spawn(PYTHON_BIN, args, {
       windowsHide: true,
       stdio: ['ignore', 'pipe', 'pipe'],
     });
