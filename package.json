@@ -1,0 +1,17 @@
+{
+  "name": "spo-dowlod",
+  "version": "1.0.0",
+  "description": "Web app to download Spotify playlists as MP3 files",
+  "main": "server/index.js",
+  "type": "module",
+  "scripts": {
+    "start": "node server/index.js"
+  },
+  "dependencies": {
+    "archiver": "^7.0.1",
+    "express": "^4.21.2",
+    "ffmpeg-static": "^5.2.0",
+    "node-id3": "^0.2.8",
+    "qrcode": "^1.5.4"
+  }
+}
