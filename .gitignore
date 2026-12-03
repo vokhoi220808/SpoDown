@@ -8,6 +8,7 @@ apps/*/dist/
 dist/
 coverage/
 .vercel/
+.railway/
 
 .vercel
 .env*

@@ -1,0 +1,11 @@
+node_modules
+downloads
+data
+.env
+.env.*
+!.env.example
+.git
+.vercel
+.railway
+coverage
+apps/web/dist
